@@ -162,6 +162,12 @@ npm run test:voice
 
 See the [final verification report](VERIFICATION.md) for the release scope, browser and provider results, and manual checks. The [submission checklist](HACKATHON_READINESS.md) records what is ready for judging.
 
+## Design system
+
+The local premium UI uses dark surfaces, purple navigation and lesson markers, and green raised controls for primary actions. [The shared stylesheet](public/styles.css) defines colours, radii, spacing, focus rings and touch targets as reusable CSS variables. The app serves DM Sans and IBM Plex Mono locally with system fallbacks, so it can render offline.
+
+The four demo shortcuts work from the sign-in page. The dashboards reuse the same navigation, voice controls and evidence styling. Practice progress shows the current question or scene. Officer charts show counts from existing assessment records. Parent revision topics come from the linked learner’s recent feedback.
+
 ## Prototype limits
 
 - English voice only. Physical microphone quality, listening quality, accents, and other languages require manual testing.
@@ -175,6 +181,7 @@ See the [final verification report](VERIFICATION.md) for the release scope, brow
 ## Credits
 
 - The fractions and water-cycle lessons, diagrams and bundled MP4s were prepared for the CLEARN demo. The bundled WAV is a synthetic English classroom question used for tests. The classroom banner was created with OpenAI ImageGen.
+- The two font files are distributed under the SIL Open Font License 1.1. [DM Sans license](public/fonts/dm-sans-OFL.txt) and [IBM Plex Mono license](public/fonts/ibm-plex-mono-OFL.txt).
 - The runtime uses Node.js and its bundled SQLite bindings. Development packages are TypeScript (Apache-2.0), `@types/node` (MIT), and its transitive `undici-types` package (MIT). The versions and declared licenses are recorded in [package-lock.json](package-lock.json).
 
 ## API documentation

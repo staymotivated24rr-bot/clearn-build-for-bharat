@@ -57,6 +57,13 @@ export function attachRecorder(element, { enabled, maxSeconds, onTranscript, ico
   element.toggleAttribute("data-unavailable", mic.disabled);
   if (!enabled) label.textContent = "Microphone transcription needs Cartesia";
   else if (!supported) label.textContent = "Microphone unavailable. Use localhost or HTTPS.";
+  clip.addEventListener("playing", () => setStatus(status, "Playing your recording."), { signal });
+  clip.addEventListener("pause", () => {
+    if (!preview.hidden && !element.hasAttribute("data-busy") && !clip.ended && clip.currentTime > 0) {
+      setStatus(status, "Recording playback paused.");
+    }
+  }, { signal });
+  clip.addEventListener("ended", () => setStatus(status, "Recording playback finished."), { signal });
   mic.addEventListener("click", async () => {
     if (recorder?.state === "recording") {
       mic.disabled = true;
@@ -64,6 +71,7 @@ export function attachRecorder(element, { enabled, maxSeconds, onTranscript, ico
       return;
     }
     setStatus(status, "Waiting for microphone permission…");
+    element.setAttribute("data-busy", "");
     mic.disabled = true;
     try {
       const granted = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1 }, video: false });
@@ -113,7 +121,7 @@ export function attachRecorder(element, { enabled, maxSeconds, onTranscript, ico
       stopTracks();
       mic.disabled = false;
       setStatus(status, "Could not open the microphone. Allow access in your browser and try again.", true);
-    }
+    } finally { element.removeAttribute("data-busy"); }
   }, { signal });
 
   discard.addEventListener("click", () => {
@@ -126,8 +134,9 @@ export function attachRecorder(element, { enabled, maxSeconds, onTranscript, ico
   submit.addEventListener("click", async () => {
     if (!recording) return;
     submit.disabled = discard.disabled = mic.disabled = true;
+    element.setAttribute("data-busy", "");
     clip.pause();
-    setStatus(status, "Transcribing your recording…");
+    setStatus(status, "Uploading and transcribing your recording…");
     try {
       const data = await api("/api/transcriptions", {
         method: "POST", body: recording, headers: { "Content-Type": recording.type }, signal,
@@ -141,6 +150,7 @@ export function attachRecorder(element, { enabled, maxSeconds, onTranscript, ico
     } catch (error) {
       if (!signal.aborted) setStatus(status, error.message, true);
     } finally {
+      element.removeAttribute("data-busy");
       submit.disabled = discard.disabled = mic.disabled = false;
     }
   }, { signal });

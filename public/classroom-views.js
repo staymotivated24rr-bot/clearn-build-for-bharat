@@ -1,5 +1,5 @@
 import { api, attachRecorder, post, setStatus } from "./recorder.js";
-import { escape, progressMarkup } from "./learning-views.js";
+import { escape, revisionTopics } from "./learning-views.js";
 
 const $ = (selector, root) => root.querySelector(selector);
 const options = (values) => values.map(value=>`<option>${escape(value)}</option>`).join("");
@@ -16,15 +16,17 @@ export async function studentHome(root, ctx) {
   const { signal, account, capabilities, recorderMarkup, icon, go } = ctx;
   const [lessons,missed,attempts] = await Promise.all(["lessons","missed","progress"].map(key=>api("/api/"+key,{signal})));
   if (signal.aborted) return;
-  const revision = [...new Set(attempts.filter(a=>["Partially demonstrated","Not yet demonstrated"].includes(a.result.level)).map(a=>a.concept))].slice(0,4);
+  const revision = revisionTopics(attempts);
+  const missedLessons = missed.length === 1 ? "1 missed lesson" : `${missed.length} missed lessons`;
+  const recentAttempts = attempts.length === 1 ? "1 recent assessment attempt" : `${attempts.length} recent assessment attempts`;
   root.innerHTML = `<div class="layout"><div class="stack"><section class="card"><h2>Welcome, ${escape(account.name)}</h2>
     <p class="muted">${escape(account.classes.join(", "))} · ${escape([...new Set(lessons.map(l=>l.subject))].join(", ") || "Classroom learning")}</p>
     <h3>What would you like to learn?</h3>${recorderMarkup("30 seconds","Ask for a lesson, video or practice")}${consent}
-    <form class="row actions"><label class="field wide">Search by topic<input name="query" maxlength="350" required placeholder="e.g. Show me a video on fractions"></label>
+    <form class="row actions search-form"><label class="field">Search by topic<input name="query" maxlength="350" required placeholder="e.g. Show me a video on fractions"></label>
       <button class="btn primary" type="submit">Find resources</button></form><p class="status" role="status" data-explore-status></p><div data-results class="lesson-list"></div>
-    </section><section class="card"><h2>Recently published</h2><div class="lesson-list actions">${lessonsList(lessons.slice(0,5)) || empty("Your class’s lessons appear here.")}</div></section></div>
-    <aside class="stack"><section class="card"><h2>Continue learning</h2><p>${missed.length} lessons marked missed · ${attempts.length} recent assessment attempts</p>
-    <div class="row"><a class="btn" href="#missed">Catch up</a><a class="btn" href="#progress">My progress</a></div></section>
+    </section><section class="card"><h2>Recently published</h2><div class="lesson-list lesson-path actions">${lessonsList(lessons.slice(0,5)) || empty("Your class’s lessons appear here.")}</div></section></div>
+    <aside class="stack"><section class="card feature-card"><h2>Continue learning</h2><p>${missedLessons} · ${recentAttempts}</p>
+    <div class="row"><a class="btn accent" href="#missed">Catch up</a><a class="btn" href="#progress">My progress</a></div></section>
     <section class="card"><h2>Concepts to revisit</h2>${revision.length?`<ul>${revision.map(item=>`<li>${escape(item)}</li>`).join("")}</ul>`:empty("Assessment feedback will suggest concepts here.")}</section></aside></div>`;
   const form = $("form",root);
   const results = $("[data-results]",root);

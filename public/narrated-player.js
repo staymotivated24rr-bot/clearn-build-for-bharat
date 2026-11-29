@@ -38,7 +38,7 @@ function visual(scene) {
   if(scene.visual==="fraction") {
     const width=Math.floor(330/scene.parts);
     return `<svg viewBox="0 0 345 86" role="img" aria-label="${scene.highlighted} of ${scene.parts} equal parts highlighted">
-    ${Array.from({length:scene.parts},(_,i)=>`<rect x="${8+i*width}" y="8" width="${width-4}" height="62" rx="5" fill="${i<scene.highlighted?"#1d654d":"#deeddb"}" stroke="#598472"/>`).join("")}</svg>
+    ${Array.from({length:scene.parts},(_,i)=>`<rect x="${8+i*width}" y="8" width="${width-4}" height="62" rx="5" class="fraction-part${i<scene.highlighted?" is-highlighted":""}"/>`).join("")}</svg>
     <p><strong>${scene.highlighted}/${scene.parts}</strong> of the whole</p>`;
   }
   return scene.visual==="process" ? `<ol>${scene.labels.map(label=>`<li>${escape(label)}</li>`).join("")}</ol>` :
@@ -52,17 +52,21 @@ export async function narratedPlayer(card,id,{signal,account,go}) {
   try {
     const plan=await api("/api/narrated/"+id,{signal});
     if(signal.aborted || !target.isConnected)return;
-    target.innerHTML=`<section class="reply"><h3>${escape(plan.title)}</h3><p><strong>Learning objective</strong> ${escape(plan.objective)}</p>
+    target.innerHTML=`<section class="reply narrated-player"><h3>${escape(plan.title)}</h3><p><strong>Learning objective</strong> ${escape(plan.objective)}</p>
       <p class="muted">AI-generated narrated lesson · ${plan.status==="approved"?"Teacher approved":"Awaiting teacher review"} · ${plan.duration} seconds</p>
+      <progress class="lesson-progress" value="1" max="${plan.scenes.length}" aria-label="Current scene"></progress>
       <div class="row" data-scenes role="group" aria-label="Choose a scene">${plan.scenes.map((scene,index)=>`<button type="button" class="btn" data-index="${index}">Scene ${index+1}</button>`).join("")}</div>
       <div data-slide class="narrated-slide"></div><audio controls preload="metadata" aria-label="Scene narration"></audio>
       <div class="row actions"><button class="btn primary" data-play type="button">Play lesson</button><button class="btn" data-pause type="button">Pause</button><button class="btn" data-replay type="button">Replay from start</button></div>
-      <p class="status" role="status"></p><p><strong>Self-check</strong> ${escape(plan.check)}</p>
+      <p class="status" role="status"></p><p class="status" data-playback-status aria-live="polite"></p>
+      <p><strong>Self-check</strong> ${escape(plan.check)}</p>
       ${account.role==="student"&&plan.lessonId?`<button class="btn" data-practise type="button">Practise with conceptual questions</button>`:""}</section>`;
     button.hidden=true;
     const slide=$("[data-slide]",target);
     const audio=$("audio",target);
     const status=$("[role=status]",target);
+    const progress=$("progress",target);
+    const playbackStatus=$("[data-playback-status]",target);
     const playbackScope=new AbortController();
     const scope=playbackScope.signal;
     signal.addEventListener("abort",()=>playbackScope.abort(),{once:true});
@@ -76,7 +80,9 @@ export async function narratedPlayer(card,id,{signal,account,go}) {
         <details open><summary>Scene transcript</summary><p>${escape(scene.narration)}</p></details>
         <details><summary>Source passages</summary>${scene.evidence.map(item=>`<blockquote>${escape(item.text)}</blockquote>`).join("")}</details>`;
       target.querySelectorAll("[data-index]").forEach(action=>action.setAttribute("aria-pressed",String(Number(action.dataset.index)===index)));
+      progress.value=index+1;
       audio.src=`/api/narrated/${id}/${index}/audio`;
+      setStatus(playbackStatus);
       setStatus(status,`Scene ${index+1} of ${plan.scenes.length}. ${scene.title}.`);
     }
     const play=()=>audio.play().catch(()=>setStatus(status,"Use the audio player’s Play control to start."));
@@ -89,11 +95,18 @@ export async function narratedPlayer(card,id,{signal,account,go}) {
       else if(action.hasAttribute("data-replay")){load(0);void play();}
       else if(action.hasAttribute("data-practise"))go("assessment",plan.lessonId);
     },{signal:scope});
+    audio.addEventListener("playing",()=>setStatus(playbackStatus,"Playing narration."),{signal:scope});
+    audio.addEventListener("pause",()=>{
+      if(!audio.ended && audio.currentTime>0)setStatus(playbackStatus,"Narration paused.");
+    },{signal:scope});
     audio.addEventListener("ended",async()=>{
       completed.add(index);
       if(index+1<plan.scenes.length){load(index+1);void play();}
-      else if(account.role==="student"&&completed.size===plan.scenes.length){
-        try{await api(`/api/resources/${id}/watched`,{method:"POST",signal});setStatus(status,"Narrated lesson completed. Practice is available below.");}catch{}
+      else {
+        setStatus(playbackStatus,"Narration finished.");
+        if(account.role==="student"&&completed.size===plan.scenes.length){
+          try{await api(`/api/resources/${id}/watched`,{method:"POST",signal});setStatus(status,"Narrated lesson completed. Practice is available below.");}catch{}
+        }
       }
     },{signal:scope});
     audio.addEventListener("error",()=>setStatus(status,"This narration could not load. Select the scene again.",true),{signal:scope});

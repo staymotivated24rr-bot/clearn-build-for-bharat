@@ -1,5 +1,41 @@
 # CLEARN verification
 
+## Local premium UI redesign · 29 November 2026, IST
+
+**PASS for the local redesign.** `clearn-premium-ui` is based on the public stable release `822bcc0`. The `phase41-verified` and `phase5-verified` checkpoints still identify `822bcc0` and `5b2ff4a`. The original database was backed up using SQLite's `VACUUM INTO`, and the backup passed `PRAGMA integrity_check`. The browser and Docker tests used isolated data. The redesign is available on this machine at `http://127.0.0.1:3011` with fictional data and provider calls disabled.
+
+| Check | Result | What was verified |
+| --- | --- | --- |
+| Type checks and regression suite | **PASS** | `npm run check` and `npm test` completed successfully. All 8 existing tests passed with 0 failures and 0 skips. These include access controls, persistence and read-only preview behavior. |
+| Login, logout and the four role dashboards | **PASS** | Chrome signed into the seeded student, teacher, parent and education officer accounts, visited the role routes and signed out. Password validation and error feedback were checked from the keyboard. |
+| Responsive layouts | **PASS** | Rendered pages were checked at 1440 × 960, 1024 × 768, 820 × 1080, Android Chromium emulation at 390 × 844, and 320 × 720. Checks covered horizontal overflow, sampled sibling bounds and a 44 px minimum on the checked custom controls. There are 82 before-and-after pairs indexed in the ignored `artifacts/premium-ui/SCREENSHOTS.md`. Before captures came from a separate `822bcc0` archive. |
+| Keyboard, motion and colour | **PASS · scoped** | Chrome checked the skip link, sign-in and demo entry focus, password visibility, invalid-login feedback and focus after sign-out. Reduced-motion preferences and both local font requests were verified. Nine sampled text/background pairs exceeded 4.5:1, with 5.23:1 the lowest sampled ratio. |
+| Teacher recording and publication | **PASS · controlled providers** | Chrome captured a synthetic microphone stream using `MediaRecorder`, then exercised stop, discard, upload, transcription and playback. The teacher edited the transcript, generated a summary, published the lesson, recorded attendance and opened class insights. |
+| Student learning and missed-class recovery | **PASS · controlled providers** | The absent student recovered the published lesson, asked a voice question and saw the cited transcript passage. Chrome played the answer audio and exercised the three-question conceptual assessment, feedback and progress. The bundled lesson video was accessible in the key-free build. |
+| Parent and officer workflows | **PASS · controlled providers** | The linked parent saw catch-up information and exchanged a voice message with the teacher. The officer asked a voice query and saw cited transcript evidence. A dashboard meter agreed with the stored assessment result used by the fixture. |
+| Narrated fractions resource | **PASS** | The saved lesson still plays four timed WAV scenes totaling 76 seconds with diagrams and captions in the browser. Chrome exercised pause, seek, replay, scene advance, teacher review and approval. Controlled failures covered retry and saved scene reuse. CLEARN also serves separate bundled MP4 samples. |
+| Clean key-free Docker | **PASS** | After starting Docker Desktop, `docker compose up` built an isolated copy of the 46 staged Git files without an `.env`, provider keys, a private database or an existing project volume. Chrome exercised all four roles, key-free publishing, attendance, catch-up evidence and bundled resources. Both local fonts loaded from the image. Disabled provider routes returned clear messages. |
+| Read-only preview and persistence | **PASS** | A second isolated Compose preview with synthetic configuration denied provider routes and logged zero provider requests. The write-enabled clean instance retained its session, attendance and question history after restart. |
+| Secret and packaging audit | **PASS · scoped** | The staged tree and existing local Git objects were checked for credential patterns and exact configured credential and session values. The Docker check also sampled runtime files, environment, image metadata and logs. No findings were reported. The original ZIP, extracted reference, local configuration, private database, test evidence and dependencies are excluded from the staged tree. |
+
+### Design and verification scope
+
+The supplied reference contains a dark theme. CLEARN uses its dark surfaces, raised buttons, rounded cards and purple and green accents with CLEARN's own content and illustration. Shared CSS variables keep those choices consistent across pages. The navigation reflows at narrow widths. Officer meters display values from the existing assessment data, and voice controls show the browser's actual state. Recording activity uses an indicator tied to `MediaRecorder`. Playback pausing uses the existing audio controls.
+
+The redesign added no npm dependencies. It changes no database schema or API handlers. The two locally served font files have accompanying licenses. The code audit counted 3,126 physical lines in 19 application source files, including 3,004 lines after excluding blank and comment-only lines. The count excludes styles, documentation, fixtures, generated assets and dependencies, using the existing release audit method.
+
+Browser voice workflows used controlled responses and synthetic microphone input. A combined browser rerun hit the existing limit of 12 sign-ins per minute on one loopback address. The viewport sweeps and workflow checks use separate local instances to keep that limit active during testing. Physical Android devices, real microphones and speakers, screen readers and fresh live provider requests were outside this run. The live provider results further down apply to the stable release.
+
+In the local preview, the saved 76-second resource is available under **Teacher → Manage Videos** as a fictional lesson awaiting review. The clean Docker image starts with the two bundled MP4 samples. Generating a new narrated browser lesson requires configured providers.
+
+### Modified files
+
+- Packaging and documentation — `.dockerignore`, `README.md`, `VERIFICATION.md`
+- Application shell and design system — `public/index.html`, `public/styles.css`, `public/account.js`, `public/app.js`
+- Role and learning views — `public/classroom-views.js`, `public/family-views.js`, `public/insight-views.js`, `public/learning-views.js`
+- Voice and playback — `public/recorder.js`, `public/narrated-player.js`
+- Local fonts — `public/fonts/dm-sans-latin.woff2`, `public/fonts/dm-sans-OFL.txt`, `public/fonts/ibm-plex-mono-latin.woff2`, `public/fonts/ibm-plex-mono-OFL.txt`, `src/server.ts`
+
 ## Final release audit · 29 November 2026, IST
 
 **PASS for the existing local judge release. FAIL for the requested teaching intelligence and multilingual capability scope.** The `teaching-intelligence` branch and working tree matched `5b2ff4a` byte for byte at audit start. The final release changes only this report, the README, and the submission checklist. The `phase5-verified` tag and `main` preserve `5b2ff4a` as the fallback. The ignored Phase 4.1 SQLite backup passed `PRAGMA integrity_check`. Tests used a fresh volume, a fresh in-memory database, or a disposable database copy.

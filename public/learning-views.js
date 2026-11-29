@@ -9,9 +9,14 @@ const byLesson = (lessons, selected) => lessons.map((lesson) =>
   `<option value="${escape(lesson.id)}" ${selected === lesson.id ? "selected" : ""}>${escape(lesson.title)}</option>`).join("");
 const quotes = (items) => items.map((item) => `<blockquote>${escape(item.text)}</blockquote>`).join("");
 
+export function revisionTopics(attempts) {
+  return [...new Set(attempts.filter(({ result }) =>
+    ["Partially demonstrated", "Not yet demonstrated"].includes(result.level)).map(({ concept }) => concept))].slice(0, 4);
+}
+
 export function progressMarkup(attempts) {
   if (!attempts.length) return empty("No assessment attempts yet.");
-  return attempts.map((attempt) => `<article class="reply"><span class="tag">${escape(attempt.result.level)}</span>
+  return attempts.map((attempt) => `<article class="reply"><span class="tag" data-level="${escape(attempt.result.level)}">${escape(attempt.result.level)}</span>
     <h3>${escape(attempt.title || attempt.concept)}</h3><p>${escape(attempt.question || attempt.concept)}</p>
     <p>${escape(attempt.result.explanation)}</p><p>${escape(attempt.result.feedback)}</p><p><strong>Review</strong> ${escape(attempt.result.revision)}</p>
     <details><summary>See evidence and response</summary>
@@ -64,7 +69,8 @@ export async function assessmentView(root, { signal, capabilities, recorderMarku
     cardScope = new AbortController();
     const cardSignal = cardScope.signal;
     const item = items[index];
-    box.innerHTML = `<article class="reply"><span class="tag">Question ${index + 1} of ${items.length} · ${escape(item.kind)}</span>
+    box.innerHTML = `<article class="reply assessment-question"><span class="tag">Question ${index + 1} of ${items.length} · ${escape(item.kind)}</span>
+      <progress class="lesson-progress" value="${index + 1}" max="${items.length}" aria-label="Current assessment question"></progress>
       <h3>${escape(item.prompt)}</h3>
       ${capabilities.tts ? '<button class="btn" type="button" data-speak>Listen to question</button><audio data-prompt controls hidden></audio>' : empty("Question narration needs Cartesia. Read the prompt above.")}
       <div class="actions">${recorderMarkup("45 seconds", "Answer in your own words")}</div>

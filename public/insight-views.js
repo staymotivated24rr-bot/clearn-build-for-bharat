@@ -53,7 +53,8 @@ export async function insightView(root,{signal,account,capabilities,icon,recorde
       <section class="card"><h2>Student feedback themes</h2>${itemList(data.themes,x=>`${escape(x.theme)} <strong>${x.count}</strong>`,"No feedback submitted for this selection.")}</section>`;
     $("[data-detail]",root).innerHTML=`<section class="card"><h2>Learning indicators</h2><p class="muted">Latest response per student, lesson and question. Provisional AI feedback for human review.</p>
       <p><strong>${data.indicatorCount} indicators</strong> from <strong>${data.learners} learners</strong></p>
-      ${data.indicatorCount?itemList(Object.entries(data.outcomes),([name,count])=>`${escape(name)} <strong>${count}</strong>`,""):""}
+      ${data.indicatorCount?itemList(Object.entries(data.outcomes),([name,count])=>`<div class="outcome-label"><span>${escape(name)}</span> <strong>${count}</strong></div>
+        <meter class="outcome-meter" min="0" max="${data.indicatorCount}" value="${count}" aria-label="${escape(name)} indicators">${count}</meter>`,""):""}
       <h3>Concepts needing review</h3>${itemList(data.gaps,g=>`${escape(g.concept)} · ${g.count} indicator(s) from ${g.learners} learner(s)`,
         data.indicatorCount>data.outcomes["Insufficient evidence"]?"No recorded gaps in these assessments.":
           data.indicatorCount?"Submitted answers provide insufficient evidence for a learning gap.":"There are no assessments in this selection yet.")}

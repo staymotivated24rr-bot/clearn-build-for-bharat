@@ -266,7 +266,7 @@ async function student(signal, doubt = false) {
     </section>
     <section class="card">${head(capabilities.readOnly ? "Questions on this page" : "Question history")}<div id="history">${history.map((reply) => replyMarkup(reply, false)).join("") || `<p class="empty">${capabilities.readOnly ? "Earlier questions appear here until you leave this page." : "Questions you ask about this lesson appear here."}</p>`}</div></section>
     <section class="card" id="lesson-feedback"></section>` : '<section class="card"><h2>No lessons available</h2></section>'}
-    </div><aside class="stack library"><section class="card">${head("Published lessons", "Choose a lesson to read or ask about.")}<div class="lesson-list">${lessonButtons(lessons, activeLesson)}</div></section>
+    </div><aside class="stack library"><section class="card">${head("Published lessons", "Choose a lesson to read or ask about.")}<div class="lesson-list lesson-path">${lessonButtons(lessons, activeLesson)}</div></section>
     <div class="hint"><h3>Follow the evidence</h3><p>Use the transcript excerpts under an answer to see what the teacher said.</p></div></aside></div>`;
   $(".library").addEventListener("click", (event) => {
     const button = event.target.closest("[data-lesson]");
@@ -323,11 +323,11 @@ async function render(moveFocus = true) {
   const { signal } = activeView = new AbortController();
   const key = location.hash.slice(1);
   const role = account.role;
-  const view = navigation[role].some(([id]) => id === key) ? key : role;
+  const [view, viewLabel, glyph] = navigation[role].find(([id]) => id === key) ?? navigation[role][0];
   const [label, title, description] = labels[role];
-  $("#current-role").textContent = label;
-  $("#hero-kicker").textContent = `${label.toUpperCase()} WORKSPACE`;
-  $("#hero-title").textContent = view===role ? title : (navigation[role].find(([id])=>id===view)?.[1] ?? title);
+  $("#hero-kicker").textContent = `${label} workspace`;
+  $("#hero-title").textContent = view === role ? title : viewLabel;
+  $("#hero-icon").innerHTML = icon(glyph);
   $("#hero-description").textContent = description;
   document.querySelectorAll("[data-role]").forEach((link) => {
     if (link.dataset.role === view) link.setAttribute("aria-current", "page");
@@ -386,7 +386,7 @@ function showLogin(message, moveFocus = false) {
   $(".shell").hidden = true;
   $(".skip").hidden = true;
   $("#login").hidden = false;
-  loginScreen($("#login"), (user) => signedIn(user, true), message);
+  loginScreen($("#login"), (user) => signedIn(user, true), { icon, message });
   if (moveFocus) $("#signin-heading").focus();
 }
 function signedIn(user, moveFocus = false) {

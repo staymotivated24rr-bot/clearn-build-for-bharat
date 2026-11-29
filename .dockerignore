@@ -8,6 +8,10 @@
 !public/*.js
 !public/mark.svg
 !public/classroom.png
+!public/fonts/dm-sans-latin.woff2
+!public/fonts/dm-sans-OFL.txt
+!public/fonts/ibm-plex-mono-latin.woff2
+!public/fonts/ibm-plex-mono-OFL.txt
 !public/media/fractions.png
 !public/media/fractions.mp4
 !public/media/water.png

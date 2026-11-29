@@ -21,6 +21,8 @@ class InputError extends Error {
 const assets = new Map([
   ["/", ["index.html", "text/html; charset=utf-8"]],
   ["/styles.css", ["styles.css", "text/css; charset=utf-8"]],
+  ["/fonts/dm-sans-latin.woff2", ["fonts/dm-sans-latin.woff2", "font/woff2"]],
+  ["/fonts/ibm-plex-mono-latin.woff2", ["fonts/ibm-plex-mono-latin.woff2", "font/woff2"]],
   ["/app.js", ["app.js", "text/javascript; charset=utf-8"]],
   ["/recorder.js", ["recorder.js", "text/javascript; charset=utf-8"]],
   ["/account.js", ["account.js", "text/javascript; charset=utf-8"]],

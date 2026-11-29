@@ -1,19 +1,23 @@
 import { api, attachRecorder, post, setStatus } from "./recorder.js";
-import { escape, progressMarkup } from "./learning-views.js";
+import { escape, progressMarkup, revisionTopics } from "./learning-views.js";
 
 const $ = (selector, root) => root.querySelector(selector);
 
 export async function familyView(root,{signal,capabilities,icon,recorderMarkup},teacher=false) {
   const [conversations,children]=await Promise.all([api("/api/conversations",{signal}),teacher?[]:api("/api/parent",{signal})]);
   if(signal.aborted)return;
-  root.innerHTML=`<div class="layout"><div class="stack">${children.map(child=>`<section class="card"><h2>${escape(child.name)}’s learning</h2>
+  root.innerHTML=`<div class="layout"><div class="stack">${children.map(child=>{
+    const revision = revisionTopics(child.attempts);
+    return `<section class="card"><h2>${escape(child.name)}’s learning</h2>
     <p class="muted">${escape(child.classes.join(", "))} · Fictional learner</p>
+    ${capabilities.readOnly||!child.teachers.length?"":`<div class="row actions family-contact">${child.teachers.map(t=>`<button type="button" class="btn primary" data-child="${escape(child.id)}" data-teacher="${escape(t.id)}">${icon("mic")} Message ${escape(t.name)}</button>`).join("")}</div>`}
     <h3>Recent published lessons</h3><ul class="evidence-list">${child.lessons.map(l=>`<li>${escape(l.title)} · ${escape(l.subject)}</li>`).join("")||"<li>No published lessons.</li>"}</ul>
-    <h3 class="actions">Missed learning and revision</h3>
+    <h3 class="actions">Missed lessons</h3>
     <ul class="evidence-list">${child.missed.map(l=>`<li>${escape(l.topic)} · ${l.actions} recorded learning actions · ${l.attempts} attempts${l.sample?" · Sample attendance":""}</li>`).join("")||"<li>No recorded absences.</li>"}</ul>
+    ${revision.length?`<h3 class="actions">Topics to revisit</h3><ul class="evidence-list">${revision.map(topic=>`<li>${escape(topic)}</li>`).join("")}</ul>`:""}
     <details><summary>View conceptual assessment feedback</summary><p class="muted">Provisional learning indicators for discussion with the teacher.</p>${progressMarkup(child.attempts)}</details>
-    ${capabilities.readOnly?"":`<div class="row actions">${child.teachers.map(t=>`<button class="btn" data-child="${escape(child.id)}" data-teacher="${escape(t.id)}">Message ${escape(t.name)}</button>`).join("")}</div>`}
-    </section>`).join("")}${!teacher&&!children.length?'<section class="card"><h2>Linked child</h2><p>No student is linked to this account.</p></section>':""}
+    </section>`;
+  }).join("")}${!teacher&&!children.length?'<section class="card"><h2>Linked child</h2><p>No student is linked to this account.</p></section>':""}
     <section class="card" data-conversation><h2>${teacher?"Parent voice inbox":"Teacher messages"}</h2><p class="muted">Choose a conversation to listen or reply.</p></section>
     </div><aside class="card"><h2>Conversations</h2><p class="muted">Audio comes from the sender’s recording.</p><div class="lesson-list" data-threads></div><p class="status" role="status" data-inbox-status></p></aside></div>`;
   const messagesBox=$("[data-conversation]",root);
