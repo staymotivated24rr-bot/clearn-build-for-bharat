@@ -1,4 +1,45 @@
-# CLEARN Phase 4 verification
+# CLEARN verification
+
+## Final release audit · 29 November 2026, IST
+
+**PASS for the existing local judge release. FAIL for the requested teaching intelligence and multilingual capability scope.** The `teaching-intelligence` branch and working tree matched `5b2ff4a` byte for byte at audit start. The final release changes only this report, the README, and the submission checklist. The `phase5-verified` tag and `main` preserve `5b2ff4a` as the fallback. The ignored Phase 4.1 SQLite backup passed `PRAGMA integrity_check`. Tests used a fresh volume, a fresh in-memory database, or a disposable database copy.
+
+### Teaching intelligence and multilingual scope
+
+| Capability | Result | Evidence |
+| --- | --- | --- |
+| English usage measurement, mixed-language classroom identification, and configurable 60% threshold | **FAIL · absent** | No measurement, classification, policy setting, or threshold is implemented. The release makes no government-regulation claim about 60% English usage. |
+| Syllabus and transcript matching | **PASS · limited** | The officer can save illustrative curriculum concepts and keywords. The browser test displayed matching transcript passages for a saved concept. Official syllabus ingestion and formal alignment are outside this implementation. |
+| Conceptual clarity of teaching and real-world example detection | **FAIL · absent** | Existing formative assessments evaluate a student's answer against cited lesson passages. The narrated lesson generator can illustrate source concepts. There is no analysis of a teacher's delivery or examples. |
+| Weighted teacher performance, provisional rankings, teacher report correction and human review | **FAIL · absent** | No teacher report, score, ranking, correction workflow, or report endpoint exists. The release has no automated employment or disciplinary decision workflow. Teacher report privacy and unreliable-evidence safeguards for rankings could therefore not be exercised. |
+| Education officer notifications | **FAIL · absent** | School insights are available on demand. The release has no officer notification workflow. |
+| Evidence-backed officer voice queries | **PASS · English** | Chrome with controlled transcription opened matching mathematics passages and showed the no-evidence result for Hindi curriculum content. The Hindi query in this check requested evidence about a subject in English. |
+| Telugu speech-to-text and Telugu or Hindi speech synthesis | **FAIL · absent** | Both existing provider requests explicitly select `en`. Telugu transcription, Telugu speech synthesis, and Hindi voice quality were untested. |
+| Telugu ↔ English and Hindi ↔ English translation, mixed-language communication, language preferences | **FAIL · absent** | Message storage and the interface support the original recording and a reviewed transcript. There is no language preference, translation workflow, or translated-audio label. Translation accuracy and preservation of names, numbers, dates and terminology were untested. |
+| Original parent-to-teacher-to-parent playback and access restrictions | **PASS · English** | Chrome exercised a recorded message, a teacher reply and original playback after reload. Scoped fixtures verified parent-child and teacher-class restrictions. |
+
+### Existing release results
+
+| Check | Result | Evidence |
+| --- | --- | --- |
+| Automated regression | **PASS** | Fresh lockfile install, `npm run check`, and `npm test` completed. **8 passed, 0 failed, 0 skipped**. The test sources matched the fallback commit. |
+| Four dashboards and responsive layouts | **PASS** | Chrome covered unified login, all four demo roles and sign-out at 1440 × 960, 820 × 1080 and 390 × 844. The browser checks detected no document-level horizontal overflow or script errors. |
+| Classroom and voice workflows | **PASS** | Controlled Chrome tests covered recording and transcription, transcript editing, summary and publication, student voice search and doubt clarification, verbatim excerpts and playback, conceptual assessment, feedback and progress, attendance, catch-up, sample video, teacher class insights, parent reply, officer evidence and approved external link visibility. External video playback was outside the approval fixture. |
+| Narrated browser lesson | **PASS** | The saved fractions lesson decoded four WAV scenes totalling 76 seconds. Chrome checked diagrams and sources, seek, pause, replay, scene advance, approval and persistence. Controlled provider failures verified retry and scene caching. The two bundled MP4 samples play independently of this generated resource. |
+| Live English provider spot checks | **PASS** | 11 passed, 0 failed. Synthetic English transcription preserved the fraction values. Gemini cited a verbatim fractions excerpt, declined an unsupported related question, and classified correct, partial, incorrect and unrelated responses as expected. A short Cartesia answer WAV was validated. The summary and tutoring checks used harmless quoted classroom directions to exercise the treatment of untrusted text. This is a scoped check of prompt handling. |
+| Clean key-free Docker | **PASS** | `docker compose up` built a Git archive without `.env`, provider keys, the local database, development files, or an existing project volume. Isolated port 48447 served the login and all demo accounts. Chrome exercised key-free publishing, attendance, parent linkage, evidence and sample playback. The missing-provider API returned a clear message. |
+| Preview and persistence | **PASS** | A second isolated Compose instance on port 48448 disabled providers with synthetic settings present, returned ephemeral results to separate sessions, and logged zero provider requests during the tests. The write-enabled test retained its session, attendance and question history after Compose restart. |
+| Auth, media and input guards | **PASS · scoped** | Fixtures covered invalid login, expiry, logout and invalidation, cross-role, school, class and parent-child scope, and private voice, answer and narrated assets. The browser accepted ordinary transcript punctuation as literal text and rejected empty, invalid and oversized audio before provider dispatch. A supplemental local quota test allowed 180 status calls in one session, returned 429 for the next, and left a second session available. |
+| Release secret audit | **PASS · scoped** | The audit checked 42 Git paths and staged blobs, local Git objects, public asset metadata, the release archives, Docker application files and image metadata, sampled frontend responses and test logs. No configured provider keys or matching local session records were detected in the checked release materials. The Docker context contained 31 required runtime files and excluded 14 synthetic private-file samples. Runtime SQLite, private recordings, local configuration and generated test evidence remain outside the publication manifest. |
+| Original application code | **PASS** | 2,938 nonblank, non-comment TypeScript and JavaScript lines in 19 runtime files, or 3,058 physical lines. The count excludes tests, provider smoke scripts, HTML, CSS, documentation, media, assets and dependencies. |
+
+### Publication and manual checks
+
+The local judge workflow is ready. Public repository creation, anonymous access and a clean Docker test from a public clone are pending explicit approval. The application was verified on loopback. Public application hosting, production security and sustained load remain unverified. Manual checks remain for physical microphones, listening quality, screen readers and real devices. Human educational review remains appropriate for consequential use of AI feedback. The release contains fictional sample data and reports no measured real-world outcomes.
+
+---
+
+## Historical Phase 4 results
 
 **29 November 2026, IST.** The local judge workflow passed in Chrome and Docker Compose with fictional data and no API keys. The voice workflow passed in Chrome with controlled provider responses. A separate live audit checked selected Cartesia and Gemini outputs. The restricted read-only preview passed on loopback. Public hosting and a write-enabled multi-visitor deployment remain outside this verification.
 

@@ -1,6 +1,18 @@
 # CLEARN submission readiness
 
-**29 November 2026, IST.** The Phase 5 release candidate passed the local, key-free judge simulation. Public GitHub publication and verification from an anonymous clone are pending approval.
+**29 November 2026, IST.** The final candidate passed the local, key-free judge simulation. Its application files match the fallback at `5b2ff4a`, preserved on `main` and under `phase5-verified`. The release documentation records the verified feature scope. Public GitHub publication and verification from an anonymous clone are pending approval.
+
+## Final release decision
+
+| Gate | Status |
+| --- | --- |
+| Existing application | **PASS.** 8 automated tests passed with 0 failed and 0 skipped. 11 separate live English spot checks passed. Chrome verified the four role workflows and three viewport sizes. |
+| Teaching intelligence and multilingual requests | **FAIL · absent from this candidate.** The release supports school-scoped curriculum keyword evidence, English evidence queries, and original English audio. Teacher rankings and evaluation reports, a configurable 60% English threshold, officer notifications, translation and Telugu or Hindi speech are outside the verified scope. |
+| Docker and security | **PASS · scoped.** An isolated clean start opened all four demo accounts, played samples, handled missing providers, and preserved data over restart. The read-only preview used zero provider calls during the test. The secret audit found no configured provider keys or matching local session records in the checked release materials. |
+| Original source count and walkthrough | **PASS.** 2,938 nonblank, non-comment TypeScript and JavaScript runtime lines across 19 files. The [README](README.md) gives a key-free judge walkthrough and an optional English voice walkthrough. |
+| Public access and hosting | **PENDING.** The proposed GitHub repository is `staymotivated24rr-bot/clearn-build-for-bharat`. Anonymous repository access and clean startup from a public clone await approval. Public application hosting was untested. |
+
+See the [final verification report](VERIFICATION.md) for the individual PASS/FAIL results and manual checks.
 
 ## Phase 5 release results
 
@@ -28,6 +40,7 @@ The published package is intended to include the application, test code, Docker 
 - [x] Build, type check, eight automated tests, Chrome role workflows and Docker persistence were verified from clean release files. See the [Phase 4 report](VERIFICATION.md) for the earlier live-provider and desktop, tablet and phone checks.
 - [x] API keys, private data and local recordings are excluded from the intended submission. The document and app identify demonstration data as fictional.
 - [x] The restricted read-only preview was verified in a separate loopback container.
+- [x] Final documentation identifies the absent teaching intelligence and multilingual features. The fallback commit remains available.
 - [ ] Obtain explicit approval to create and publish the proposed public GitHub repository.
 - [ ] Record the repository URL, verify anonymous access, and repeat `docker compose up` from a fresh public clone.
 - [ ] Confirm the submission deadline and any additional deliverables in the entrant portal. The project brief lists **30 November 2026 at 11:59 PM IST**. The organiser's public Round 2 page lists **29 November** and gives no cutoff time on that schedule. [Scaler × Wispr Flow event page](https://hackos.scaler.com/wispr/)

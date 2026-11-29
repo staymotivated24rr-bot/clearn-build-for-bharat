@@ -15,6 +15,8 @@ When a learner misses class or needs to hear an explanation again, a worksheet c
 | Parent | See the linked child's missed lessons and formative feedback, and exchange voice messages with the teacher. |
 | Education officer | Review school-level catch-up needs, curriculum evidence, and aggregate learning indicators with source passages. |
 
+The verified release supports English speech and original voice-message playback. School insights match transcript excerpts to planned curriculum terms. The release has no teacher scoring, rankings, English-usage threshold, or multilingual translation workflow. AI feedback on student answers is provisional and should be reviewed by a teacher before consequential use.
+
 ## Start the judge demo
 
 From the repository root, run this with Docker and Compose 2.24 or later installed. This version supports the optional environment file used by the project. [Docker Compose environment files](https://docs.docker.com/compose/how-tos/environment-variables/set-environment-variables/)
@@ -158,7 +160,7 @@ npm run test:tts
 npm run test:voice
 ```
 
-See the [Phase 4 verification report](VERIFICATION.md) for the controlled browser and live provider spot checks. The [submission checklist](HACKATHON_READINESS.md) records the release verification.
+See the [final verification report](VERIFICATION.md) for the release scope, browser and provider results, and manual checks. The [submission checklist](HACKATHON_READINESS.md) records what is ready for judging.
 
 ## Prototype limits
 
