@@ -110,6 +110,14 @@ test("cross-account records, attendance and original message audio remain scoped
     const sent=await parent.call(`/api/conversations/${thread.id}/messages`,"POST",form);
     assert.equal(sent.status,201);
     const {id}=await sent.json();
+    for (const outsider of [restricted,other]) {
+      assert.equal((await outsider.call(`/api/messages/${id}/translations/te`)).status,404);
+      assert.equal((await outsider.call(`/api/messages/${id}/translations/te`,"POST")).status,404);
+      assert.equal((await outsider.call(`/api/messages/${id}/translations/te/audio`)).status,404);
+      assert.equal((await outsider.call(`/api/messages/${id}/translations/te/audio`,"POST")).status,404);
+      assert.equal((await outsider.call(`/api/conversations/${thread.id}/transcribe/te`,"POST")).status,404);
+    }
+    assert.equal((await student.call(`/api/messages/${id}/translations/te`,"POST")).status,403);
     assert.equal((await restricted.call(`/api/messages/${id}/audio`)).status,404);
     assert.deepEqual(Buffer.from(await (await teacher.call(`/api/messages/${id}/audio`)).arrayBuffer()),wav);
     const range = await teacher.call(`/api/messages/${id}/audio`, "GET", undefined, { Range: "bytes=0-43" });
@@ -118,6 +126,123 @@ test("cross-account records, attendance and original message audio remain scoped
     assert.deepEqual(Buffer.from(await range.arrayBuffer()), wav.subarray(0, 44));
     assert.equal((await teacher.call(`/api/conversations/${thread.id}/resolve`,"POST")).status,200);
   } finally {await server.close();await rm(temporary,{recursive:true,force:true});}
+});
+
+test("multilingual conversation stores reviewed originals, preferences and optional translation audio", async t => {
+  const mockSettings = { GEMINI_API_KEY: "fixture-gemini", GEMINI_MODEL: "gemini-3.5-flash-lite",
+    CARTESIA_API_KEY: "fixture-cartesia", CARTESIA_VOICE_ID: "12345678-1234-1234-1234-123456789012" };
+  for (const [name, value] of Object.entries(mockSettings)) {
+    const previous = process.env[name];
+    process.env[name] = value;
+    t.after(() => { if (previous === undefined) delete process.env[name]; else process.env[name] = previous; });
+  }
+  const wav = await readFile(new URL("../fixtures/classroom-question.wav", import.meta.url));
+  const original = {
+    en: "Ravi can revise equivalent fractions on 2026-12-01. Circle 3/4.",
+    te: "Ravi 2026-12-01 న సమాన భిన్నాలను అభ్యసించవచ్చు. 3/4 ను వృత్తంతో గుర్తించండి.",
+    hi: "Ravi 2026-12-01 को समतुल्य भिन्नों का अभ्यास कर सकते हैं। 3/4 पर गोला लगाएँ।",
+    mixed: "Ravi, 2026-12-01 న equivalent fractions చూడండి. Circle 3/4.",
+  };
+  const calls: string[] = [];
+  let invalidNumber = true, failAudio = true;
+  const network = globalThis.fetch;
+  t.mock.method(globalThis, "fetch", async (url: string, init?: RequestInit) => {
+    if (url.startsWith("http://127.0.0.1:")) return network(url, init);
+    if (url === "https://api.cartesia.ai/stt") {
+      const form = init?.body as FormData;
+      const code = String(form.get("language")) as "en" | "te" | "hi";
+      calls.push(`stt:${code}`);
+      assert.equal(form.get("model"), "ink-whisper");
+      assert.deepEqual(Buffer.from(await (form.get("file") as File).arrayBuffer()), wav);
+      return Response.json({text:original[code]});
+    }
+    const body = JSON.parse(String(init?.body));
+    if (url === "https://api.cartesia.ai/tts/bytes") {
+      calls.push(`tts:${body.language}`);
+      assert.equal(body.transcript, original[body.language as "en" | "te" | "hi"]);
+      if (failAudio && body.language === "te") { failAudio = false; return new Response(null,{status:503}); }
+      return new Response(new Uint8Array(wav),{headers:{"Content-Type":"audio/wav"}});
+    }
+    assert.match(url, /^https:\/\/generativelanguage\.googleapis\.com\/v1beta\/models\/[^:]+:generateContent$/);
+    const instruction = body.systemInstruction.parts[0].text;
+    const code = instruction.includes("into Telugu") ? "te" : instruction.includes("into Hindi") ? "hi" : "en";
+    calls.push(`translation:${code}`);
+    assert.ok(Object.values(original).includes(JSON.parse(body.contents[0].parts[0].text).transcript));
+    assert.match(instruction, /quoted data/);
+    const translation = invalidNumber ? original[code].replace("3/4","2/4") : original[code];
+    invalidNumber = false;
+    return Response.json({candidates:[{finishReason:"STOP",content:{parts:[{text:JSON.stringify({translation})}]}}]});
+  });
+  await mkdir("artifacts",{recursive:true});
+  const temp = await mkdtemp(resolve("artifacts","multilingual-test-"));
+  const db = join(temp,"test.sqlite");
+  let server = await run(createApp(db));
+  const parent=server.client(), teacher=server.client();
+  try {
+    assert.equal((await parent.login("PAR1001")).status,200);
+    assert.equal((await teacher.login("TCH1001")).status,200);
+    const preference = "/api/message-preference";
+    assert.equal((await parent.call(preference,"PUT",{language:"th"})).status,400);
+    assert.equal((await parent.call(preference,"PUT",{language:"te"})).status,200);
+    assert.deepEqual(await (await teacher.call(preference)).json(),{language:"en"});
+    const opened = await parent.call("/api/conversations","POST",{student:"STU1001",teacher:"TCH1001"});
+    assert.equal(opened.status,201);
+    const path = `/api/conversations/${(await opened.json()).id}`;
+    async function send(client: typeof parent, language: keyof typeof original) {
+      const transcript = language === "mixed" ? original.mixed : await (await client.call(`${path}/transcribe/${language}`,"POST",wav,{"Content-Type":"audio/wav"})).json().then(result=>result.transcript);
+      assert.equal(transcript, original[language]);
+      const form = new FormData();
+      form.set("audio",new Blob([new Uint8Array(wav)],{type:"audio/wav"}),"fictional-message.wav");
+      form.set("transcript",transcript);form.set("language",language);
+      const sent = await client.call(`${path}/messages`,"POST",form);
+      assert.equal(sent.status,201);
+      return `/api/messages/${(await sent.json()).id}`;
+    }
+    const telugu = await send(parent,"te");
+    const english = await send(teacher,"en");
+    const hindi = await send(parent,"hi");
+    const mixed = await send(parent,"mixed");
+    const messages = (await (await teacher.call(path)).json()).messages;
+    assert.deepEqual(new Set(messages.map((m: {language: string}) => m.language)),new Set(["en","te","hi","mixed"]));
+    assert.deepEqual(Buffer.from(await (await teacher.call(`${telugu}/audio`)).arrayBuffer()),wav);
+    const first = `${telugu}/translations/en`;
+    assert.equal((await teacher.call(first,"POST")).status,502);
+    assert.equal((await teacher.call(first)).status,404);
+    const both = await Promise.all([teacher.call(first,"POST"),parent.call(first,"POST")]);
+    for (const result of both) assert.deepEqual(await result.json(),{text:original.en,hasAudio:false});
+    assert.equal(calls.filter(call=>call==="translation:en").length,2);
+    for (const [client,message,language] of [[parent,english,"te"],[parent,english,"hi"],[teacher,hindi,"en"],[teacher,mixed,"en"]] as const) {
+      const route = `${message}/translations/${language}`;
+      assert.deepEqual(await (await client.call(route,"POST")).json(),{text:original[language],hasAudio:false});
+      if (language === "te") assert.equal((await client.call(`${route}/audio`,"POST")).status,502);
+      assert.deepEqual(await (await client.call(`${route}/audio`,"POST")).json(),{text:original[language],hasAudio:true});
+      const audio = await client.call(`${route}/audio`,"GET",undefined,{Range:"bytes=0-43"});
+      assert.equal(audio.status,206);
+      assert.equal(audio.headers.get("cache-control"),"private, no-store");
+      assert.deepEqual(Buffer.from(await audio.arrayBuffer()),wav.subarray(0,44));
+      assert.equal((await client.call(`${route}/audio`,"POST")).status,200);
+    }
+    const count = calls.length;
+    assert.equal(calls.filter(call=>call==="tts:te").length,2);
+    assert.equal(calls.filter(call=>call==="tts:hi").length,1);
+    await server.close();
+    server = await run(createApp(db,{demo:true}));
+    const back = server.client();
+    assert.equal((await back.login("PAR1001")).status,200);
+    assert.deepEqual(await (await back.call(preference)).json(),{language:"te"});
+    assert.deepEqual(await (await back.call(`${english}/translations/te`)).json(),{text:original.te,hasAudio:true});
+    assert.equal((await back.call(`${english}/translations/te/audio`)).status,200);
+    await server.close();
+    server = await run(createApp(db,{readOnly:true}));
+    const viewer = server.client();
+    assert.equal((await viewer.login("PAR1001")).status,200);
+    assert.equal((await viewer.call(preference,"PUT",{language:"te"})).status,403);
+    assert.equal((await viewer.call(`${path}/transcribe/te`,"POST",wav,{"Content-Type":"audio/wav"})).status,403);
+    assert.equal((await viewer.call(`${english}/translations/te`,`POST`)).status,403);
+    assert.equal((await viewer.call(`${english}/translations/te/audio`,`POST`)).status,403);
+    assert.deepEqual(await (await viewer.call("/api/conversations")).json(),[]);
+    assert.equal(calls.length,count);
+  } finally { await server.close(); await rm(temp,{recursive:true,force:true}); }
 });
 
 test("assessment rejects fabricated sources and feedback themes work with reviewed text",()=>{

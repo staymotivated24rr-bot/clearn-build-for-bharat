@@ -18,7 +18,8 @@ export function setStatus(element, message = "", failed = false) {
   element.toggleAttribute("data-error", failed);
 }
 
-export function attachRecorder(element, { enabled, maxSeconds, onTranscript, icon, signal }) {
+export function attachRecorder(element, { enabled, maxSeconds, onTranscript, icon, signal, onRecording, onTranscribing,
+  transcriptionPath = () => "/api/transcriptions" }) {
   const mic = element.querySelector(".mic");
   const label = element.querySelector("[data-label]");
   const timer = element.querySelector(".timer");
@@ -32,6 +33,7 @@ export function attachRecorder(element, { enabled, maxSeconds, onTranscript, ico
   let recorder, stream, clock, started, objectUrl, recording;
 
   function clearRecording() {
+    if (recording) onRecording?.(undefined);
     if (objectUrl) URL.revokeObjectURL(objectUrl);
     objectUrl = recording = undefined;
     clip.pause();
@@ -98,6 +100,7 @@ export function attachRecorder(element, { enabled, maxSeconds, onTranscript, ico
         if (failed) return;
         recording = new Blob(chunks, { type: recorder.mimeType || chunks[0]?.type });
         if (!recording.size || recording.size > 8 * 1024 * 1024) {
+          recording = undefined;
           setStatus(status, "The recording was empty or too large. Try again.", true);
           return;
         }
@@ -105,7 +108,9 @@ export function attachRecorder(element, { enabled, maxSeconds, onTranscript, ico
         clip.src = objectUrl;
         preview.hidden = false;
         label.textContent = "Recording ready";
-        setStatus(status, "Play the recording back, discard it, or send it for transcription.");
+        onRecording?.(recording);
+        setStatus(status, transcriptionPath() ? "Play the recording back, discard it, or send it for transcription."
+          : "Your recording is ready. Type its transcript below to send it.");
       }, { once: true });
       clearRecording();
       recorder.start();
@@ -132,19 +137,23 @@ export function attachRecorder(element, { enabled, maxSeconds, onTranscript, ico
   }, { signal });
 
   submit.addEventListener("click", async () => {
-    if (!recording) return;
+    const path = transcriptionPath();
+    if (!recording || !path) return;
     submit.disabled = discard.disabled = mic.disabled = true;
+    onTranscribing?.(true);
     element.setAttribute("data-busy", "");
     clip.pause();
     setStatus(status, "Uploading and transcribing your recording…");
     try {
-      const data = await api("/api/transcriptions", {
+      const data = await api(path, {
         method: "POST", body: recording, headers: { "Content-Type": recording.type }, signal,
       });
       if (!signal.aborted) {
         onTranscript(data.transcript, recording);
-        clearRecording();
-        label.textContent = "Start recording";
+        if (!onRecording) {
+          clearRecording();
+          label.textContent = "Start recording";
+        }
         setStatus(status, "Transcript ready to review.");
       }
     } catch (error) {
@@ -152,6 +161,7 @@ export function attachRecorder(element, { enabled, maxSeconds, onTranscript, ico
     } finally {
       element.removeAttribute("data-busy");
       submit.disabled = discard.disabled = mic.disabled = false;
+      onTranscribing?.(false);
     }
   }, { signal });
 

@@ -2,10 +2,99 @@ import { api, attachRecorder, post, setStatus } from "./recorder.js";
 import { escape, progressMarkup, revisionTopics } from "./learning-views.js";
 
 const $ = (selector, root) => root.querySelector(selector);
+const languages = { en: "English", te: "Telugu · తెలుగు", hi: "Hindi · हिन्दी" };
+const options = (preferred, exclude) => Object.entries(languages).filter(([code]) => code !== exclude)
+  .map(([code, label]) => `<option value="${code}" ${code === preferred ? "selected" : ""}>${label}</option>`).join("");
+
+function messageMarkup(message, preferred, canTranslate, readOnly) {
+  const language = languages[message.language] || "Mixed languages";
+  return `<article class="reply" data-message="${escape(message.id)}">
+    <div class="row"><strong>${escape(message.sender)} · ${escape(message.role)}</strong><span class="tag">${language}</span></div>
+    <p lang="${languages[message.language] ? message.language : ""}">${escape(message.transcript)}</p>
+    <small class="muted">Original recording</small>
+    <audio controls preload="none" src="/api/messages/${escape(message.id)}/audio" aria-label="${escape(message.sender)}’s original voice message"></audio>
+    ${!readOnly && (canTranslate || message.translations.length) ? `<div class="message-translation actions">
+      <div class="row message-language"><label class="field">Translation language<select data-target>${options(preferred, message.language)}</select></label>
+        <button type="button" class="btn" data-translate>Translate message</button></div>
+      <p class="status" role="status" data-translation-status></p>
+      <div class="translated-message" data-translation hidden>
+        <strong>AI translation</strong><p data-translated-text></p>
+        <button type="button" class="btn" data-generate-audio>Generate translated audio</button>
+        <small class="muted" data-audio-label hidden>AI-translated audio</small>
+        <audio controls preload="none" data-translated-audio aria-label="AI-translated audio" hidden></audio>
+      </div></div>` : ""}</article>`;
+}
+
+function connectTranslation(element, message, capabilities, signal) {
+  const target = $("[data-target]", element);
+  if (!target) return;
+  const translate = $("[data-translate]", element);
+  const audioButton = $("[data-generate-audio]", element);
+  const status = $("[data-translation-status]", element);
+  const panel = $("[data-translation]", element);
+  const text = $("[data-translated-text]", element);
+  const audio = $("[data-translated-audio]", element);
+  const audioLabel = $("[data-audio-label]", element);
+  const saved = new Set(message.translations);
+  const endpoint = () => `/api/messages/${message.id}/translations/${target.value}`;
+  function reset() {
+    audio.pause();
+    audio.removeAttribute("src");
+    audio.load();
+    audio.hidden = audioLabel.hidden = panel.hidden = true;
+    translate.disabled = !capabilities.gemini && !saved.has(target.value);
+    translate.textContent = saved.has(target.value) ? "View saved translation" : "Translate message";
+    setStatus(status, translate.disabled ? "This translation needs a server API key." : "");
+  }
+  function showAudio() {
+    audio.src = `${endpoint()}/audio`;
+    audioLabel.textContent = `AI-translated audio · ${languages[target.value]}`;
+    audio.setAttribute("aria-label", audioLabel.textContent);
+    audio.hidden = audioLabel.hidden = false;
+    audioButton.hidden = true;
+  }
+  target.addEventListener("change", reset, { signal });
+  translate.addEventListener("click", async () => {
+    const cached = saved.has(target.value);
+    translate.disabled = target.disabled = true;
+    panel.hidden = true;
+    setStatus(status, cached ? "Opening saved translation…" : "Translating message…");
+    try {
+      const result = await api(endpoint(), { method: cached ? "GET" : "POST", signal });
+      if (signal.aborted) return;
+      saved.add(target.value);
+      translate.textContent = "View saved translation";
+      text.textContent = result.text;
+      text.lang = target.value;
+      panel.hidden = false;
+      audioButton.hidden = result.hasAudio || !capabilities.tts;
+      if (result.hasAudio) showAudio();
+      setStatus(status, "Translation ready. Check important details against the original.");
+    } catch (error) {
+      if (!signal.aborted) setStatus(status, error.message, true);
+    } finally { translate.disabled = target.disabled = false; }
+  }, { signal });
+  audioButton.addEventListener("click", async () => {
+    audioButton.disabled = translate.disabled = target.disabled = true;
+    setStatus(status, "Preparing AI-translated audio…");
+    try {
+      await api(`${endpoint()}/audio`, { method: "POST", signal });
+      if (signal.aborted) return;
+      showAudio();
+      audio.focus();
+      setStatus(status, "AI-translated audio ready to play.");
+    } catch (error) {
+      if (!signal.aborted) setStatus(status, error.message, true);
+    } finally { audioButton.disabled = translate.disabled = target.disabled = false; }
+  }, { signal });
+  reset();
+}
 
 export async function familyView(root,{signal,capabilities,icon,recorderMarkup},teacher=false) {
-  const [conversations,children]=await Promise.all([api("/api/conversations",{signal}),teacher?[]:api("/api/parent",{signal})]);
+  const [conversations,children,preference]=await Promise.all([api("/api/conversations",{signal}),teacher?[]:api("/api/parent",{signal}),
+    capabilities.readOnly ? {language:"en"} : api("/api/message-preference",{signal})]);
   if(signal.aborted)return;
+  let preferred = preference.language;
   root.innerHTML=`<div class="layout"><div class="stack">${children.map(child=>{
     const revision = revisionTopics(child.attempts);
     return `<section class="card"><h2>${escape(child.name)}’s learning</h2>
@@ -19,10 +108,29 @@ export async function familyView(root,{signal,capabilities,icon,recorderMarkup},
     </section>`;
   }).join("")}${!teacher&&!children.length?'<section class="card"><h2>Linked child</h2><p>No student is linked to this account.</p></section>':""}
     <section class="card" data-conversation><h2>${teacher?"Parent voice inbox":"Teacher messages"}</h2><p class="muted">Choose a conversation to listen or reply.</p></section>
-    </div><aside class="card"><h2>Conversations</h2><p class="muted">Audio comes from the sender’s recording.</p><div class="lesson-list" data-threads></div><p class="status" role="status" data-inbox-status></p></aside></div>`;
+    </div><aside class="card"><h2>Conversations</h2>
+      ${capabilities.readOnly ? '<p class="muted">Voice messages and translation are disabled in read-only preview.</p>' : `<form data-language-preference class="actions">
+        <label class="field">Preferred message language<select>${options(preferred)}</select></label>
+        <button type="submit" class="btn actions">Save preference</button><p class="status" role="status" data-language-status></p>
+      </form>`}
+      <div class="lesson-list" data-threads></div><p class="status" role="status" data-inbox-status></p></aside></div>`;
   const messagesBox=$("[data-conversation]",root);
   const threadList=$("[data-threads]",root);
   const status=$("[data-inbox-status]",root);
+  const preferences=$("[data-language-preference]",root);
+  preferences?.addEventListener("submit", async event => {
+    event.preventDefault();
+    const select = $("select",preferences);
+    const button = $("button",preferences);
+    const notice = $("[data-language-status]",preferences);
+    select.disabled = button.disabled = true;
+    try {
+      preferred = (await api("/api/message-preference", {...post("PUT",{language:select.value}),signal})).language;
+      setStatus(notice, "Saved for conversations you open next.");
+    } catch (error) {
+      if (!signal.aborted) setStatus(notice,error.message,true);
+    } finally { select.disabled = button.disabled = false; }
+  }, {signal});
   let threadScope;
   signal.addEventListener("abort",()=>threadScope?.abort(),{once:true});
   function draw(rows){
@@ -42,32 +150,55 @@ export async function familyView(root,{signal,capabilities,icon,recorderMarkup},
       setStatus(status);
       messagesBox.innerHTML=`<h2>${escape(thread.child)}’s conversation</h2>
         <p class="muted">${escape(thread.parent)} and ${escape(thread.teacher)}${thread.resolvedAt?" · Resolved":""}</p>
-        ${thread.messages.map(m=>`<article class="reply"><strong>${escape(m.sender)} · ${escape(m.role)}</strong>
-          <p>${escape(m.transcript)}</p><audio controls preload="none" src="/api/messages/${escape(m.id)}/audio" aria-label="${escape(m.sender)}’s voice message"></audio></article>`).join("")||'<p class="empty">No voice messages yet.</p>'}
-        ${thread.resolvedAt?"":`<div class="actions">${recorderMarkup("45 seconds","Record a voice message")}</div>
-        <p class="record-note">Record with consent. The reviewed transcript and your original recording are saved for this conversation.</p>
+        ${capabilities.gemini && thread.messages.length ? '<p class="record-note">Translation sends the reviewed text to Gemini. Generating translated audio sends that translation to Cartesia.</p>' : ""}
+        ${thread.messages.map(m=>messageMarkup(m,preferred,capabilities.gemini,capabilities.readOnly)).join("")||'<p class="empty">No voice messages yet.</p>'}
+        ${thread.resolvedAt||capabilities.readOnly?"":`<label class="field actions">Recording language<select data-record-language>
+          ${options(preferred)}<option value="mixed">Mixed languages · type transcript</option></select></label>
+        <div class="actions">${recorderMarkup("45 seconds","Record a voice message")}</div>
+        <p class="record-note">Record with consent. Transcribing sends the recording to Cartesia. You can also type the transcript and send it with the original audio.</p>
         <form class="actions"><label class="field">Review message transcript<textarea maxlength="2000" rows="3" required></textarea></label>
         <button class="btn primary actions" disabled type="submit">Send voice message</button>
         ${teacher?'<button class="btn actions" data-resolve type="button">Mark resolved</button>':""}</form>
         <p class="status" role="status" data-message-status></p>`}`;
       current.addEventListener("abort",()=>messagesBox.querySelectorAll("audio").forEach(audio=>audio.pause()),{once:true});
-      if(thread.resolvedAt)return;
+      messagesBox.querySelectorAll("[data-message]").forEach((element,index) => connectTranslation(element,thread.messages[index],capabilities,current));
+      if(thread.resolvedAt||capabilities.readOnly)return;
       const form=$("form",messagesBox);
       const text=$("textarea",form);
       const send=$('button[type="submit"]',form);
       const feedback=$("[data-message-status]",messagesBox);
+      const language=$("[data-record-language]",messagesBox);
+      const transcribe=$("[data-transcribe]",messagesBox);
       let recording;
-      attachRecorder($(".record-box",messagesBox),{enabled:capabilities.stt,maxSeconds:45,signal:current,icon,onTranscript(value,clip){
-        recording=clip;text.value=value.slice(0,2000);send.disabled=false;text.focus();
-      }});
+      let sending=false, transcribing=false;
+      const transcriptionPath=()=>capabilities.stt && language.value!=="mixed" ? `/api/conversations/${id}/transcribe/${language.value}` : null;
+      const updateRecording=()=>{
+        send.disabled=sending||transcribing||!recording||!text.value.trim();
+        language.disabled=sending||transcribing;
+        transcribe.hidden=!transcriptionPath();
+        text.lang=language.value==="mixed" ? "" : language.value;
+      };
+      updateRecording();
+      language.addEventListener("change",updateRecording,{signal:current});
+      text.addEventListener("input",updateRecording,{signal:current});
+      attachRecorder($(".record-box",messagesBox),{enabled:true,maxSeconds:45,signal:current,icon,transcriptionPath,
+        onRecording(clip){
+          if (!clip) text.value="";
+          recording=clip;
+          updateRecording();
+        },
+        onTranscript(value){text.value=value.slice(0,2000);updateRecording();text.focus();},
+        onTranscribing(active){transcribing=active;updateRecording();},
+      });
       form.addEventListener("submit",async event=>{
-        event.preventDefault();if(!recording)return;
-        send.disabled=true;
+        event.preventDefault();if(!recording||sending||transcribing)return;
+        sending=true;updateRecording();
         const payload=new FormData();
         payload.append("audio",recording,"message");
         payload.append("transcript",text.value);
+        payload.append("language",language.value);
         try{await api(`/api/conversations/${id}/messages`,{method:"POST",body:payload,signal:current});await open(id);await refresh();}
-        catch(error){if(!current.aborted){setStatus(feedback,error.message,true);send.disabled=false;}}
+        catch(error){if(!current.aborted){setStatus(feedback,error.message,true);sending=false;updateRecording();}}
       },{signal:current});
       $("[data-resolve]",form)?.addEventListener("click",async ()=>{
         try{await api(`/api/conversations/${id}/resolve`,{method:"POST",signal:current});await open(id);await refresh();}

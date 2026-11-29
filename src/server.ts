@@ -6,6 +6,7 @@ import { access, rateLimit, type Role, type User } from "./access.ts";
 import { assess, assessments, draftAssessment, type Item } from "./assessment.ts";
 import { classroom, resolveTopics } from "./classroom.ts";
 import { insights } from "./insights.ts";
+import { isMessageLanguage, translateMessage } from "./message-translation.ts";
 import { messaging } from "./messages.ts";
 import { narratedId, narratedLibrary, wavSeconds, writeLesson } from "./narrated.ts";
 import { openStore, type LessonInput } from "./db.ts";
@@ -152,6 +153,7 @@ export function createApp(filename: string, { demo = false, readOnly = false, se
   const stt = !demo && !readOnly && !!setting("CARTESIA_API_KEY");
   const tts = stt && !!setting("CARTESIA_VOICE_ID");
   const audioJobs = new Map<string, Promise<Uint8Array>>();
+  const messageJobs = new Map<string, Promise<void>>();
   function role(user: User, ...roles: Role[]) {
     if (!roles.includes(user.role)) throw new InputError(403, "This action is unavailable for your role.");
   }
@@ -166,6 +168,15 @@ export function createApp(filename: string, { demo = false, readOnly = false, se
   }
   function need(feature: boolean, name: string) {
     if (!feature) throw new InputError(503, `${name} needs a server API key. Demo lessons and transcript search are available.`);
+  }
+  function messageJob(key: string, user: User, run: () => Promise<void>) {
+    let job = messageJobs.get(key);
+    if (!job) {
+      providerBudget(user);
+      job = run().finally(() => { messageJobs.delete(key); });
+      messageJobs.set(key, job);
+    }
+    return job;
   }
   function sendAudio(request: IncomingMessage, response: ServerResponse, wav: Uint8Array) {
     return sendMedia(request, response, wav, "audio/wav");
@@ -472,6 +483,14 @@ export function createApp(filename: string, { demo = false, readOnly = false, se
           }),
         })));
       }
+      if (path === "/api/message-preference" && (method === "GET" || method === "PUT")) {
+        role(user, "parent", "teacher");
+        if (method === "GET") return json(response, 200, { language: inbox.preferredLanguage(user) });
+        const { language } = await fields(request);
+        if (!isMessageLanguage(language)) throw new InputError(400, "Choose English, Telugu or Hindi.");
+        inbox.savePreference(user, language);
+        return json(response, 200, { language });
+      }
       if (path==="/api/conversations" && (method==="GET" || method==="POST")) {
         role(user,"parent","teacher");
         if(method==="GET")return json(response,200,inbox.list(user));
@@ -481,7 +500,7 @@ export function createApp(filename: string, { demo = false, readOnly = false, se
         if(!id)throw new InputError(404,"No assigned teacher and linked child match this request.");
         return json(response,201,{id});
       }
-      const conversationRoute=path.match(/^\/api\/conversations\/([a-z0-9-]{1,60})(?:\/(messages|resolve))?$/);
+      const conversationRoute=path.match(/^\/api\/conversations\/([a-z0-9-]{1,60})(?:\/(messages|resolve|transcribe\/[a-z]{2}))?$/);
       if(conversationRoute) {
         role(user,"parent","teacher");
         const [,id,action]=conversationRoute;
@@ -490,6 +509,15 @@ export function createApp(filename: string, { demo = false, readOnly = false, se
         if(method==="GET"&&!action)return json(response,200,inbox.thread(user,id));
         if(method==="POST"&&action==="resolve"){
           role(user,"teacher");inbox.resolve(user,id);return json(response,200,{ok:true});
+        }
+        if (method === "POST" && action?.startsWith("transcribe/")) {
+          if (thread.resolvedAt) throw new InputError(409, "This conversation has been resolved.");
+          const language = action.slice("transcribe/".length);
+          if (!isMessageLanguage(language)) throw new InputError(400, "Choose English, Telugu or Hindi.");
+          need(stt, "Message transcription");
+          const { bytes, mime, filename } = await recording(request);
+          providerBudget(user);
+          return json(response, 200, { transcript: await transcribeRecording(cartesiaHeaders(), bytes, mime, filename, language) });
         }
         if(method==="POST"&&action==="messages"){
           if(thread.resolvedAt)throw new InputError(409,"This conversation has been resolved.");
@@ -501,8 +529,12 @@ export function createApp(filename: string, { demo = false, readOnly = false, se
           const audio=form?.get("audio");
           if(!(audio instanceof File))throw new InputError(400,"No voice recording was attached.");
           const reviewed=field({text:form?.get("transcript")},"text","Reviewed transcript",2000);
+          const language = form?.get("language") ?? "en";
+          if (!isMessageLanguage(language) && language !== "mixed") {
+            throw new InputError(400, "Choose English, Telugu, Hindi or mixed languages.");
+          }
           const checked=validateAudio(Buffer.from(await audio.arrayBuffer()),audio.type);
-          const key=inbox.send(user,id,reviewed,checked.mime,checked.bytes);
+          const key=inbox.send(user,id,reviewed,checked.mime,checked.bytes,language);
           if(!key)throw new InputError(409,"The conversation was resolved before the message arrived.");
           return json(response,201,{id:key});
         }
@@ -513,6 +545,40 @@ export function createApp(filename: string, { demo = false, readOnly = false, se
         const audio=inbox.audio(user,voiceRoute[1]);
         if(!audio)throw new InputError(404,"Message audio not found.");
         return sendMedia(request,response,audio.bytes,audio.mime);
+      }
+      const translationRoute = path.match(/^\/api\/messages\/([a-z0-9-]{1,60})\/translations\/([a-z]{2})(\/audio)?$/);
+      if (translationRoute && (method === "GET" || method === "POST")) {
+        role(user, "parent", "teacher");
+        const [, id, language, audio] = translationRoute;
+        const message = inbox.message(user, id);
+        if (!message) throw new InputError(404, "Message not found.");
+        if (!isMessageLanguage(language)) throw new InputError(400, "Choose English, Telugu or Hindi.");
+        if (message.language === language) throw new InputError(409, "The original message is already in this language.");
+        const saved = inbox.translation(id, language);
+        if (audio && method === "GET") {
+          const wav = inbox.translationAudio(id, language);
+          if (!wav) throw new InputError(404, "Translated audio is not ready.");
+          return sendAudio(request, response, wav);
+        }
+        if (audio && method === "POST") {
+          if (!saved) throw new InputError(409, "Translate the message before requesting audio.");
+          if (!saved.hasAudio) {
+            need(tts, "Translated audio");
+            await messageJob(`${id}:${language}:audio`, user, async () => {
+              const wav = await synthesize(cartesiaHeaders(), cartesiaVoice(), saved.text, undefined, language);
+              inbox.saveTranslationAudio(id, language, wav);
+            });
+          }
+        } else if (!saved && method === "POST") {
+          need(gemini, "Message translation");
+          await messageJob(`${id}:${language}:text`, user, async () => {
+            inbox.saveTranslation(id, language, await translateMessage(message.transcript, message.language, language));
+          });
+        }
+        if (!inbox.message(user, id)) throw new InputError(404, "Message not found.");
+        const translation = inbox.translation(id, language);
+        if (!translation) throw new InputError(404, "Translation is not ready.");
+        return json(response, 200, translation);
       }
       const assessmentRoute = path.match(/^\/api\/assessments\/([a-z0-9-]{1,60})(?:\/([012])\/(attempt|audio))?$/);
       if (assessmentRoute && (method === "GET" || method === "POST")) {

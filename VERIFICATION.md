@@ -1,5 +1,21 @@
 # CLEARN verification
 
+## Local multilingual development candidate · 30 November 2026, IST
+
+The `clearn-multilingual` branch starts from the public redesign at `281a947`. Multilingual support is scoped to parent–teacher voice conversations. The working database backup passed SQLite's integrity check. On a disposable copy, the app created three messaging tables. All row values in the 20 existing tables matched the backup. Existing English messages and recordings use their original table structure.
+
+| Check | Result | Evidence |
+| --- | --- | --- |
+| Type checks and regression tests | **PASS** | `npm run check` and `npm test` ran successfully. 9 passed, 0 failed, 0 skipped. The new test covers translation, persistence, caching, unsuccessful synthesis and retry. |
+| Telugu and Hindi voice exchange | **PASS · controlled providers** | Chrome on 390 px and 1440 px viewports recorded through MediaRecorder, submitted the reviewed transcript, sent and received replies, translated Telugu → English, English → Telugu, Hindi → English, and English → Hindi, and played both original and labelled translated audio. |
+| Mixed-language messages and preferences | **PASS · controlled providers** | Chrome stored a Telugu–English message with a typed transcript and translated it into English. The parent's Telugu preference persisted and selected Telugu for English replies. Playing a saved translation again did not request live generation. |
+| Translation review and access | **PASS · scoped** | Fixtures retained a person's name, an ISO date, `3/4` and equivalent-fractions terminology. A changed fraction was rejected and the original remained available. Cross-family, wrong-class and student sessions were denied access to translation and translated audio. |
+| Clean Docker and all four demo roles | **PASS** | Docker Compose built a clean 47-file candidate with a fresh volume and no environment file or credentials. Chrome signed into all four roles. A parent recorded a message with a typed Telugu transcript and the teacher played the original without providers. Existing key-free publication, attendance, catch-up and persistence also passed. |
+| Read-only Docker preview | **PASS** | With synthetic provider settings, the preview refused preference changes, multilingual transcription, translation and synthesis. It logged zero provider calls during verification. |
+| Secret audit | **PASS · scoped** | The candidate and local Git objects were scanned against the configured credentials, session records and common secret patterns. Two explicitly synthetic constants used with mocked requests were confirmed as test data. No private credentials, session records or database files were detected in the release inputs. |
+
+The browser and HTTP tests used a synthetic microphone fixture and controlled provider responses. Native-speaker assessment of live transcription, translation fidelity, and pronunciation remains pending. Mixed-language audio uses a manually reviewed transcript. The existing provider and judge setup remains documented in the README.
+
 ## Local premium UI redesign · 29 November 2026, IST
 
 **PASS for the local redesign.** `clearn-premium-ui` is based on the public stable release `822bcc0`. The `phase41-verified` and `phase5-verified` checkpoints still identify `822bcc0` and `5b2ff4a`. The original database was backed up using SQLite's `VACUUM INTO`, and the backup passed `PRAGMA integrity_check`. The browser and Docker tests used isolated data. The redesign is available on this machine at `http://127.0.0.1:3011` with fictional data and provider calls disabled.

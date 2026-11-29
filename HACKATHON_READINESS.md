@@ -1,6 +1,10 @@
 # CLEARN submission readiness
 
-**29 November 2026, IST.** The final candidate passed the local, key-free judge simulation. Its application files match the fallback at `5b2ff4a`, preserved on `main` and under `phase5-verified`. The release documentation records the verified feature scope. Public GitHub publication and verification from an anonymous clone are pending approval.
+**30 November 2026, IST.** The public fallback is `281a947`. The unpublished `clearn-multilingual` candidate adds English, Telugu and Hindi voice translation to parent–teacher conversations. The local candidate passed the automated suite, controlled Chrome workflows and clean key-free Docker checks. Live-language quality still needs native-speaker review. Advanced Teaching Intelligence remains outside this candidate. See the [multilingual verification results](VERIFICATION.md#local-multilingual-development-candidate--30-november-2026-ist).
+
+## Historical release checkpoint
+
+**29 November 2026, IST.** The candidate passed the local, key-free judge simulation. Its application files matched `5b2ff4a`, preserved locally under `phase5-verified`. At this checkpoint, GitHub publication and verification from an anonymous clone were pending.
 
 ## Final release decision
 

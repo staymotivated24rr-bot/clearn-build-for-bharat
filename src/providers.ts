@@ -109,11 +109,11 @@ export async function transcribe(headers: HeadersInit, audio: Buffer): Promise<s
   return transcript;
 }
 
-export async function transcribeRecording(headers: HeadersInit, audio: Buffer, mime: string, filename: string): Promise<string> {
+export async function transcribeRecording(headers: HeadersInit, audio: Buffer, mime: string, filename: string, language: "en" | "te" | "hi" = "en"): Promise<string> {
   const form = new FormData();
   form.set("file", new Blob([new Uint8Array(audio)], { type: mime }), filename);
   form.set("model", sttModel);
-  form.set("language", "en");
+  form.set("language", language);
   return request("Cartesia", "speech-to-text", `${cartesiaBase}/stt`, {
     method: "POST", headers, body: form,
   }, async (response) => {
@@ -129,6 +129,7 @@ export async function synthesize(
   voice: string,
   transcript: string,
   speed?: number,
+  language: "en" | "te" | "hi" = "en",
 ): Promise<Buffer> {
   return request("Cartesia", "text-to-speech", `${cartesiaBase}/tts/bytes`, {
     method: "POST",
@@ -137,7 +138,7 @@ export async function synthesize(
       model_id: ttsModel,
       transcript,
       voice,
-      language: "en",
+      language,
       ...(speed === undefined ? {} : { generation_config: { speed } }),
       output_format: { container: "wav", encoding: "pcm_s16le", sample_rate: 44100 },
     }),

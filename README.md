@@ -15,7 +15,7 @@ When a learner misses class or needs to hear an explanation again, a worksheet c
 | Parent | See the linked child's missed lessons and formative feedback, and exchange voice messages with the teacher. |
 | Education officer | Review school-level catch-up needs, curriculum evidence, and aggregate learning indicators with source passages. |
 
-The verified release supports English speech and original voice-message playback. School insights match transcript excerpts to planned curriculum terms. The release has no teacher scoring, rankings, English-usage threshold, or multilingual translation workflow. AI feedback on student answers is provisional and should be reviewed by a teacher before consequential use.
+Parent–teacher conversations support English, Telugu and Hindi recording, translation and playback when the corresponding providers are configured. Classroom transcription, tutoring and officer queries use the existing English workflow. School insights match transcript excerpts to planned curriculum terms. Teacher scoring, rankings and automated English-usage measurement are outside CLEARN's current scope. AI feedback on student answers is provisional and should be reviewed by a teacher before consequential use.
 
 ## Start the judge demo
 
@@ -60,6 +60,16 @@ With the optional providers enabled, **Test My Understanding** asks learners to 
 4. Return as **Teacher**, open **Class Insights**, and inspect the learning indicators and feedback themes. In **Manage Videos**, you can add a permitted direct HTTPS video link and review it before approval. To create a narrated lesson, select the published fractions transcript and generate it. Play the scenes, check their source passages, and approve the resource after review. Students can then open it in **Video Library**.
 5. Sign in as **Parent** to view the linked student’s progress, attempts and missed lessons. Select **Message Meera**, record a question, review its transcript and send. As **Teacher**, open **Parent Inbox** to record a reply and optionally resolve the conversation. Back as **Parent**, play the actual teacher recording.
 6. Sign in as **Education Officer**. Try “Show me the mathematics transcript evidence” or “How many students need help catching up?” by voice or text. Inspect the supporting passages and sample sizes. The initial curriculum plan is illustrative. You can add a class concept and evidence terms from the same dashboard.
+
+### Parent–teacher translation
+
+1. In **Conversations**, save a **Preferred message language**. CLEARN remembers it for this account and uses it when opening a conversation. Each recording and each translation can use a different language.
+2. As **Parent**, open a conversation with the assigned teacher, select **Telugu** under **Recording language**, and record a fictional classroom question. Select **Transcribe recording**, review names, dates and lesson details, and send. For a recording with mixed languages, select **Mixed languages** and type the transcript.
+3. As **Teacher**, open **Parent Inbox** and play the **Original recording**. Choose **English** under **Translation language** and select **Translate message**. Select **Generate translated audio** to hear the result. Record and send an English reply. Back as **Parent**, translate that reply into Telugu. Hindi works through the same controls.
+
+Cartesia transcribes selected single-language recordings. Gemini translates the reviewed text when requested. Cartesia generates the separately labelled AI-translated audio when requested. Previously generated translations and audio can be reopened by the same conversation participants without another provider call. Check important details against the original recording. Live language accuracy and pronunciation need native-speaker review.
+
+The write-enabled key-free demo can still record, send and play original messages by using a typed transcript. The restricted read-only demo disables conversation changes and all provider calls.
 
 **Fictional teacher script.** Today we are learning equivalent fractions. A fraction describes equal parts of a whole. The denominator tells us how many equal parts make the whole. The numerator tells us how many parts we have. Fold a sheet of paper into four equal parts and shade two. Fold an identical sheet into two equal parts and shade one. The shaded amounts are equal, so two fourths and one half are equivalent.
 
@@ -139,7 +149,7 @@ flowchart LR
 
 - The server checks roles, school and class membership, and family links. It uses parameterised SQLite queries, an HttpOnly SameSite session cookie, and hashed passwords and session tokens. Local sessions expire after eight hours, or within one hour in read-only mode.
 - Provider keys stay in the ignored local environment file or the server environment. The Docker build context allows only the copied application files and the synthetic fixture. The read-only preview uses in-memory fictional data and disables provider calls even when keys are configured.
-- Use fictional material and obtain consent before recording. Cartesia receives audio for transcription. Ordinary transcription clips are processed for that request. Voice messages retain audio and reviewed text for conversation participants. SQLite and its backups are local and excluded from Git and Docker build inputs.
+- Use fictional material and obtain consent before recording. Cartesia receives audio when a participant asks to transcribe it and translated text when they request speech. Gemini receives the reviewed text when a participant asks for translation. Voice messages keep the original audio and reviewed text, plus any requested translations, for scoped conversation participants. SQLite and its backups are local and excluded from Git and Docker build inputs.
 - The write-enabled app is designed for loopback use with shared demo credentials and process-local quotas. Use the read-only preview for a restricted walkthrough. Internet-facing hosting has not been verified.
 
 ## Development checks
@@ -170,7 +180,7 @@ The four demo shortcuts work from the sign-in page. The dashboards reuse the sam
 
 ## Prototype limits
 
-- English voice only. Physical microphone quality, listening quality, accents, and other languages require manual testing.
+- Parent–teacher messaging supports English, Telugu and Hindi. Mixed-language recordings use a manually reviewed transcript. Classroom voice workflows use English. Physical microphone quality, pronunciation and accent handling require manual testing.
 - Keyword retrieval and coverage checks can miss paraphrases. Valid references do not establish that every generated sentence is correct. Teachers should review generated lessons and consequential learning decisions.
 - Browser recording has time limits. The server validates container markers and file sizes and measures the WAV duration. The server does not independently measure every WebM, Ogg and MP4 recording’s duration.
 - The video library supports local MP4 samples and teacher-approved direct HTTPS videos. Website embeds and formal curriculum mapping are outside this build. An external video may be blocked by its host.
