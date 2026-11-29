@@ -1,0 +1,16 @@
+services:
+  clearn:
+    build: .
+    ports:
+      - "127.0.0.1:${CLEARN_PORT:-3000}:3000"
+    env_file:
+      - path: ${CLEARN_ENV_FILE:-.env.local}
+        required: false
+    environment:
+      HOST: "0.0.0.0"
+      PORT: "3000"
+      CLEARN_DB: "/app/data/clearn.sqlite"
+    volumes:
+      - classroom:/app/data
+volumes:
+  classroom:

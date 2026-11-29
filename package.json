@@ -1,0 +1,24 @@
+{
+  "name": "clearn-connectivity",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24.12.0 <25"
+  },
+  "scripts": {
+    "start": "node --env-file-if-exists=.env.local src/server.ts",
+    "check": "tsc --noEmit && node --check public/app.js && node --check public/recorder.js && node --check public/account.js && node --check public/learning-views.js && node --check public/classroom-views.js && node --check public/insight-views.js && node --check public/family-views.js && node --check public/narrated-player.js",
+    "test": "node --test test/app.test.ts test/phase3.test.ts",
+    "status": "node --env-file-if-exists=.env.local src/smoke.ts status",
+    "test:gemini:models": "node --env-file-if-exists=.env.local src/smoke.ts models",
+    "test:gemini": "node --env-file-if-exists=.env.local src/smoke.ts gemini",
+    "test:stt": "node --env-file-if-exists=.env.local src/smoke.ts stt",
+    "test:tts": "node --env-file-if-exists=.env.local src/smoke.ts tts",
+    "test:voice": "node --env-file-if-exists=.env.local src/smoke.ts voice"
+  },
+  "devDependencies": {
+    "@types/node": "24.10.1",
+    "typescript": "5.9.3"
+  }
+}

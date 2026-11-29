@@ -1,0 +1,182 @@
+# CLEARN
+
+**One Lesson. Four Voices. Learning That Lasts.**
+
+CLEARN is a voice-first inclusive education prototype for the Wispr Flow × Scaler School of Technology Build for Bharat hackathon.
+
+## The classroom problem
+
+When a learner misses class or needs to hear an explanation again, a worksheet can leave out how the teacher explained the idea. A correct quiz answer also gives limited evidence about the learner's reasoning. CLEARN turns a teacher's spoken lesson into a reviewed transcript that students can revisit, question, and use to practise explaining a concept in their own words.
+
+| Role | What they can do |
+| --- | --- |
+| Teacher | Record a lesson, review the transcript, publish it to a class, record attendance, approve learning resources, and reply to families. |
+| Student | Recover a missed class, search by voice or text, ask for a transcript-grounded explanation, and submit a spoken or typed conceptual answer for formative feedback. |
+| Parent | See the linked child's missed lessons and formative feedback, and exchange voice messages with the teacher. |
+| Education officer | Review school-level catch-up needs, curriculum evidence, and aggregate learning indicators with source passages. |
+
+## Start the judge demo
+
+From the repository root, run this with Docker and Compose 2.24 or later installed. This version supports the optional environment file used by the project. [Docker Compose environment files](https://docs.docker.com/compose/how-tos/environment-variables/set-environment-variables/)
+
+```powershell
+docker compose up
+```
+
+Open [http://localhost:3000](http://localhost:3000). Choose a role on the sign-in page. Your first run seeds a fictional school with published lessons, attendance and sample videos. The judge walkthrough works without API keys, an environment file or registration.
+
+To run directly, use Node.js 24.12 or later in the 24.x release line.
+
+```powershell
+npm start
+```
+
+The status indicator shows which services are available. The app has no third-party runtime dependencies.
+
+| Role | Fictional ID | Demo password |
+| --- | --- | --- |
+| Student | STU1001 | Demo1234 |
+| Teacher | TCH1001 | Demo1234 |
+| Parent | PAR1001 | Demo1234 |
+| Education Officer | EDO1001 | Demo1234 |
+
+These public demonstration credentials open a shared local fictional school. Use only fictional classroom material. Select **Profile → Sign out** to change roles.
+
+## Three-minute walkthrough without keys
+
+1. Choose **Student → Missed Classes** and open the sample fractions lesson. Select **Ask for an explanation**. Type “Why are two fourths and one half equal?” and choose **Find transcript excerpts**. Open **Video Library** and play **Two fourths and one half**.
+2. Switch to **Teacher → Lesson Studio**. Choose **Class 6** and **Mathematics**, add a title and topic, and paste the fictional script below into **Lesson transcript**. Publish it. Open **Attendance**, select the lesson, and mark Asha absent. The student’s **Missed Classes** and the parent’s linked-child view now show the new lesson.
+3. Switch to **Education Officer → School Insights**. Ask “Show me mathematics transcript evidence” and expand **Show transcript evidence**. Ask “Show me Hindi transcript evidence” to see how CLEARN handles a lack of sources. The counts, attendance and curriculum examples are fictional.
+
+With the optional providers enabled, **Test My Understanding** asks learners to explain their reasoning and saves provisional feedback for review. A student can review and correct their transcription before submitting it.
+
+## Voice-enabled walkthrough
+
+1. Sign in as **Teacher**. In **Lesson Studio**, select Class 6 and Mathematics. Enter a title, the topic Fractions, and a date. Read the fictional script below into the microphone. Stop, play or discard the clip, and select **Transcribe recording**. Correct the transcript, generate a summary, and publish. In **Attendance**, select the new session, mark Asha absent, and save. Transcription runs on the completed clip after you select **Transcribe recording**.
+2. Sign in as **Student**. Open **Missed Classes** and check that the new lesson appears. The preloaded sample absence is labelled. On **Home**, record “Show me a video about fractions” and transcribe it. Play **Two fourths and one half** in the video library. Open your class lesson and record “Why are two fourths and one half equal?” Review the question, submit it, and inspect the transcript excerpts next to the answer.
+3. In **Test My Understanding**, choose the lesson and prepare the questions. Listen to a prompt, record a response, correct the transcription, and submit. Read the feedback and move to the next item or retry. **My Progress** shows saved attempts. In **My Lessons**, record feedback under **How did this lesson go?**.
+4. Return as **Teacher**, open **Class Insights**, and inspect the learning indicators and feedback themes. In **Manage Videos**, you can add a permitted direct HTTPS video link and review it before approval. To create a narrated lesson, select the published fractions transcript and generate it. Play the scenes, check their source passages, and approve the resource after review. Students can then open it in **Video Library**.
+5. Sign in as **Parent** to view the linked student’s progress, attempts and missed lessons. Select **Message Meera**, record a question, review its transcript and send. As **Teacher**, open **Parent Inbox** to record a reply and optionally resolve the conversation. Back as **Parent**, play the actual teacher recording.
+6. Sign in as **Education Officer**. Try “Show me the mathematics transcript evidence” or “How many students need help catching up?” by voice or text. Inspect the supporting passages and sample sizes. The initial curriculum plan is illustrative. You can add a class concept and evidence terms from the same dashboard.
+
+**Fictional teacher script.** Today we are learning equivalent fractions. A fraction describes equal parts of a whole. The denominator tells us how many equal parts make the whole. The numerator tells us how many parts we have. Fold a sheet of paper into four equal parts and shade two. Fold an identical sheet into two equal parts and shade one. The shaded amounts are equal, so two fourths and one half are equivalent.
+
+Record only fictional material and only with consent. Cartesia receives recordings for transcription. Classroom audio and ordinary student-question recordings are discarded after transcription. Voice messages keep the original recording for conversation participants.
+
+## Optional API configuration
+
+Copy `.env.example` to `.env.local` and fill in the values privately. The browser receives only service capability flags. Docker Compose reads `.env.local` at runtime if it exists.
+
+| Setting | Purpose |
+| --- | --- |
+| `GEMINI_API_KEY` | Server access to Gemini text generation |
+| `GEMINI_MODEL` | Defaults to `gemini-3.5-flash-lite`. The optional `gemini-3.1-flash-lite` is selected explicitly. |
+| `CARTESIA_API_KEY` | Server access to transcription and speech synthesis |
+| `CARTESIA_VOICE_ID` | Cartesia stock voice UUID for English narration |
+
+Compose binds to `127.0.0.1:3000` and stores SQLite in its project-scoped `classroom` volume. For a key-free run alongside a local configuration, set `CLEARN_ENV_FILE` to a filename that does not exist and choose an unused `CLEARN_PORT`. Use `docker compose down` to stop the project and retain its data.
+
+The first Phase 3 startup creates a consistent SQLite backup at `data/clearn.sqlite.phase2.bak` for an existing Phase 2 database. Lesson and question rows stay in place. Legacy Phase 2 lessons are assigned to the fictional school and teacher. Legacy anonymous questions are assigned to the fictional demo student and remain subject to class checks. Runtime data and backup files are ignored by Git and Docker.
+
+## Restricted read-only preview
+
+Start a separate preview on port 3001. From PowerShell, run the following commands.
+
+```powershell
+$env:CLEARN_ENV_FILE='.env.demo-absent'
+$env:CLEARN_PORT='3001'
+docker compose -p clearn-preview run --rm --service-ports -e CLEARN_READ_ONLY=1 clearn
+```
+
+From a POSIX shell, run the following command.
+
+```sh
+CLEARN_ENV_FILE=.env.demo-absent CLEARN_PORT=3001 docker compose -p clearn-preview run --rm --service-ports -e CLEARN_READ_ONLY=1 clearn
+```
+
+Stop the foreground preview with Ctrl+C. Use `docker compose -p clearn-preview down` to remove its network. In PowerShell, clear the temporary variables before a write-enabled run.
+
+```powershell
+Remove-Item Env:CLEARN_ENV_FILE, Env:CLEARN_PORT
+```
+
+For a direct Node.js start, use the same read-only switch and set `PORT` for the application.
+
+```powershell
+$env:CLEARN_READ_ONLY='1'
+$env:PORT='3001'
+npm start
+```
+
+Open [http://localhost:3001](http://localhost:3001). The server uses a fresh in-memory set of fictional samples and a separate session cookie per browser context. Sessions expire within one hour and disappear on restart. Browse roles, play the sample videos and run text searches. Questions stay on the current page. Provider calls, recordings, uploads and classroom changes are disabled by the server. Use separate browser profiles when viewing both ports concurrently because localhost cookies are shared across ports.
+
+The write-enabled local demo uses one school across all four accounts. A public write-enabled deployment would require full visitor workspace isolation and separate operational controls. The read-only preview is verified on loopback.
+
+## How it works
+
+```mermaid
+flowchart LR
+    Browser["Four role dashboards<br/>Microphone, text and playback"]
+    Server["Node.js and TypeScript<br/>Sessions, role checks and HTTP API"]
+    Store[("SQLite<br/>Lessons, attendance, attempts and media")]
+    Cartesia["Cartesia<br/>Speech-to-text and narration"]
+    Gemini["Gemini<br/>Summaries, answers, rubrics and scene plans"]
+    Browser -->|Reviewed recordings and role requests| Server
+    Server -->|Scoped lessons, feedback and audio| Browser
+    Server <-->|Fictional samples and scoped records| Store
+    Server -.->|Optional server-side requests| Cartesia
+    Server -.->|Optional server-side requests| Gemini
+```
+
+- **Voice and transcripts.** The HTML, CSS and JavaScript client uses the browser's MediaRecorder and native playback controls. Transcription starts after the user reviews a completed recording and asks Cartesia to transcribe it. Users can edit the result before publishing or submitting it.
+- **Catch-up and assessment.** The TypeScript HTTP server uses Node.js 24 and built-in `node:sqlite`. CLEARN connects class attendance to a teacher's published lesson and retrieves passages for questions. It checks citation IDs and verbatim answer excerpts. Gemini can prepare three rubric-backed questions per lesson revision and evaluate the learner's reviewed answer. The resulting indicators are formative.
+- **School evidence.** School insights use fixed queries for authorised classes, attendance, curriculum terms and aggregate feedback. Missing evidence can reflect limited transcript or assessment coverage.
+- **Narrated resources.** The generated fractions example is a 76-second browser lesson with four timed scenes, stored WAV narration, diagrams, scene transcripts and source passages. A teacher reviews a generated resource before class access. The release bundles two separate prerecorded MP4s for fractions and the water cycle. A clean database can play those samples. It can generate and cache new narrated resources when both optional providers are configured.
+
+## Security and privacy
+
+- The server checks roles, school and class membership, and family links. It uses parameterised SQLite queries, an HttpOnly SameSite session cookie, and hashed passwords and session tokens. Local sessions expire after eight hours, or within one hour in read-only mode.
+- Provider keys stay in the ignored local environment file or the server environment. The Docker build context allows only the copied application files and the synthetic fixture. The read-only preview uses in-memory fictional data and disables provider calls even when keys are configured.
+- Use fictional material and obtain consent before recording. Cartesia receives audio for transcription. Ordinary transcription clips are processed for that request. Voice messages retain audio and reviewed text for conversation participants. SQLite and its backups are local and excluded from Git and Docker build inputs.
+- The write-enabled app is designed for loopback use with shared demo credentials and process-local quotas. Use the read-only preview for a restricted walkthrough. Internet-facing hosting has not been verified.
+
+## Development checks
+
+```powershell
+npm ci
+npm run check
+npm test
+```
+
+The local automated suite covers authentication, record scope, lesson persistence, media access, citation validation and the read-only preview. The following commands send fictional inputs to the configured providers and may consume quota.
+
+```powershell
+npm run test:gemini:models
+npm run test:gemini
+npm run test:stt
+npm run test:tts
+npm run test:voice
+```
+
+See the [Phase 4 verification report](VERIFICATION.md) for the controlled browser and live provider spot checks. The [submission checklist](HACKATHON_READINESS.md) records the release verification.
+
+## Prototype limits
+
+- English voice only. Physical microphone quality, listening quality, accents, and other languages require manual testing.
+- Keyword retrieval and coverage checks can miss paraphrases. Valid references do not establish that every generated sentence is correct. Teachers should review generated lessons and consequential learning decisions.
+- Browser recording has time limits. The server validates container markers and file sizes and measures the WAV duration. The server does not independently measure every WebM, Ogg and MP4 recording’s duration.
+- The video library supports local MP4 samples and teacher-approved direct HTTPS videos. Website embeds and formal curriculum mapping are outside this build. An external video may be blocked by its host.
+- Playback completion, questions and assessment attempts are activity signals. Assessment indicators are provisional. An answer with insufficient evidence does not count as a misconception.
+- The live local demo uses process-local sign-in, session and provider request limits. The read-only preview has a zero-call provider budget. Both configurations are designed for loopback use.
+- The release demonstrates fictional learning activities. It has no measured educational outcomes. The generated lesson player shows scene transcripts. Word-timed captions are unavailable.
+
+## Credits
+
+- The fractions and water-cycle lessons, diagrams and bundled MP4s were prepared for the CLEARN demo. The bundled WAV is a synthetic English classroom question used for tests. The classroom banner was created with OpenAI ImageGen.
+- The runtime uses Node.js and its bundled SQLite bindings. Development packages are TypeScript (Apache-2.0), `@types/node` (MIT), and its transitive `undici-types` package (MIT). The versions and declared licenses are recorded in [package-lock.json](package-lock.json).
+
+## API documentation
+
+- [Node.js SQLite](https://nodejs.org/download/release/latest-v24.x/docs/api/sqlite.html)
+- [Gemini structured output](https://aistudio.google.com/docs/structured-output)
+- [Cartesia batch transcription](https://docs.cartesia.ai/api-reference/stt/transcribe) and [speech synthesis](https://docs.cartesia.ai/api-reference/tts/bytes)

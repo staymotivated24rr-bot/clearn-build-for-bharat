@@ -1,0 +1,687 @@
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { readFile } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
+import { TLSSocket } from "node:tls";
+import { access, rateLimit, type Role, type User } from "./access.ts";
+import { assess, assessments, draftAssessment, type Item } from "./assessment.ts";
+import { classroom, resolveTopics } from "./classroom.ts";
+import { insights } from "./insights.ts";
+import { messaging } from "./messages.ts";
+import { narratedId, narratedLibrary, wavSeconds, writeLesson } from "./narrated.ts";
+import { openStore, type LessonInput } from "./db.ts";
+import { SmokeError, setting } from "./http.ts";
+import { answerQuestion, summarize } from "./learning.ts";
+import { cartesiaHeaders, cartesiaVoice, synthesize, transcribeRecording } from "./providers.ts";
+
+class InputError extends Error {
+  status: number;
+  constructor(status: number, message: string) { super(message); this.status = status; }
+}
+
+const assets = new Map([
+  ["/", ["index.html", "text/html; charset=utf-8"]],
+  ["/styles.css", ["styles.css", "text/css; charset=utf-8"]],
+  ["/app.js", ["app.js", "text/javascript; charset=utf-8"]],
+  ["/recorder.js", ["recorder.js", "text/javascript; charset=utf-8"]],
+  ["/account.js", ["account.js", "text/javascript; charset=utf-8"]],
+  ["/learning-views.js", ["learning-views.js", "text/javascript; charset=utf-8"]],
+  ["/classroom-views.js", ["classroom-views.js", "text/javascript; charset=utf-8"]],
+  ["/insight-views.js", ["insight-views.js", "text/javascript; charset=utf-8"]],
+  ["/family-views.js", ["family-views.js", "text/javascript; charset=utf-8"]],
+  ["/narrated-player.js", ["narrated-player.js", "text/javascript; charset=utf-8"]],
+  ["/media/fractions.png", ["media/fractions.png", "image/png"]],
+  ["/media/water.png", ["media/water.png", "image/png"]],
+  ["/classroom.png", ["classroom.png", "image/png"]],
+  ["/mark.svg", ["mark.svg", "image/svg+xml"]],
+]);
+const classes = ["Class 5", "Class 6", "Class 7", "Class 8", "Class 9", "Class 10"];
+const subjects = ["Mathematics", "Science", "English", "Social Science", "Hindi", "Other"];
+const audioLimit = 8 * 1024 * 1024;
+
+function json(response: ServerResponse, status: number, value: unknown) {
+  response.writeHead(status, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
+  response.end(JSON.stringify(value));
+}
+
+async function body(request: IncomingMessage, limit: number): Promise<Buffer> {
+  const declared = Number(request.headers["content-length"]);
+  if (declared > limit) {
+    request.resume();
+    throw new InputError(413, "This upload is too large. Try a shorter recording or text.");
+  }
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of request.iterator({ destroyOnReturn: false })) {
+    const bytes = Buffer.from(chunk);
+    size += bytes.length;
+    if (size > limit) {
+      request.resume();
+      throw new InputError(413, "This upload is too large. Try a shorter recording or text.");
+    }
+    chunks.push(bytes);
+  }
+  return Buffer.concat(chunks, size);
+}
+
+async function fields(request: IncomingMessage): Promise<Record<string, unknown>> {
+  if (request.headers["content-type"]?.split(";")[0] !== "application/json") {
+    throw new InputError(415, "Expected JSON.");
+  }
+  const data = await body(request, 65_536);
+  try {
+    const value: unknown = JSON.parse(data.toString());
+    if (value && typeof value === "object" && !Array.isArray(value)) return value as Record<string, unknown>;
+  } catch {}
+  throw new InputError(400, "Send a valid JSON object.");
+}
+
+function field(data: Record<string, unknown>, key: string, label: string, max: number, optional = false): string {
+  const raw = data[key];
+  const value = typeof raw === "string" ? raw.trim() : "";
+  if ((!optional && !value) || (raw !== undefined && typeof raw !== "string") || value.length > max) {
+    throw new InputError(400, `${label} must contain ${optional ? "at most" : "1 to"} ${max} characters.`);
+  }
+  return value;
+}
+
+function lessonInput(data: Record<string, unknown>): LessonInput {
+  const classLevel = field(data, "classLevel", "Class", 20);
+  const subject = field(data, "subject", "Subject", 30);
+  if (!classes.includes(classLevel) || !subjects.includes(subject)) {
+    throw new InputError(400, "Choose a class and subject from the available options.");
+  }
+  const title = field(data, "title", "Lesson title", 110);
+  const lessonDate = field(data, "lessonDate", "Lesson date", 10, true) ||
+    new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Kolkata" }).format(new Date());
+  const asDate = new Date(lessonDate);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(lessonDate) || !Number.isFinite(+asDate) || asDate.toISOString().slice(0,10) !== lessonDate) {
+    throw new InputError(400, "Enter a valid lesson date.");
+  }
+  return { title, classLevel, subject, lessonDate, topic: field(data, "topic", "Topic", 110, true) || title,
+    transcript: field(data, "transcript", "Transcript", 12_000, true) };
+}
+
+function revision(data: Record<string, unknown>): number {
+  if (typeof data.revision !== "number" || !Number.isSafeInteger(data.revision) || data.revision < 1) {
+    throw new InputError(400, "Reload the draft and try again.");
+  }
+  return data.revision;
+}
+
+function validateAudio(bytes:Buffer, type:string) {
+  const mime=type.split(";")[0].trim().toLowerCase();
+  const formats = new Map<string, [string, (bytes: Buffer) => boolean]>([
+    ["audio/webm", ["webm", (bytes) => bytes.readUInt32BE(0) === 0x1a45dfa3]],
+    ["audio/ogg", ["ogg", (bytes) => bytes.toString("ascii", 0, 4) === "OggS"]],
+    ["audio/mp4", ["m4a", (bytes) => bytes.toString("ascii", 4, 8) === "ftyp"]],
+    ["audio/wav", ["wav", (bytes) => bytes.toString("ascii", 0, 4) === "RIFF" && bytes.toString("ascii", 8, 12) === "WAVE"]],
+  ]);
+  const format = formats.get(mime);
+  if (!format) throw new InputError(415, "Use a WebM, Ogg, MP4 or WAV microphone recording.");
+  if (bytes.length > audioLimit) throw new InputError(413,"This recording is too large.");
+  if (bytes.length < 64 || !format[1](bytes)) throw new InputError(400, "No valid audio was found. Please record again.");
+  if (mime === "audio/wav") {
+    let duration: number;
+    try { duration = wavSeconds(bytes); }
+    catch { throw new InputError(400,"The WAV is incomplete."); }
+    if (duration > 120) throw new InputError(413,"Use an audio recording of two minutes or less.");
+  }
+  return { bytes, mime, filename: `recording.${format[0]}` };
+}
+
+async function recording(request: IncomingMessage) {
+  return validateAudio(await body(request,audioLimit),request.headers["content-type"] ?? "");
+}
+
+export function createApp(filename: string, { demo = false, readOnly = false, sessionLifetime = 8 * 60 * 60_000 } = {}) {
+  // The public preview must never open a local classroom database, even if configured with its path.
+  const store = openStore(readOnly ? ":memory:" : filename);
+  const lifetime = readOnly ? Math.min(sessionLifetime, 60 * 60_000) : sessionLifetime;
+  const accounts = access(store.db, lifetime);
+  const assessment = assessments(store.db);
+  const school = classroom(store.db);
+  const academic = insights(store.db);
+  const inbox = messaging(store.db);
+  const narrated = narratedLibrary(store.db);
+  const narrationJobs = new Map<string,{ state:"running"|"done"|"failed"; detail:string; resource?:string; duration?:number }>();
+  const assessmentJobs = new Map<string, Promise<Item[]>>();
+  const limit = rateLimit();
+  const gemini = !demo && !readOnly && !!setting("GEMINI_API_KEY");
+  const stt = !demo && !readOnly && !!setting("CARTESIA_API_KEY");
+  const tts = stt && !!setting("CARTESIA_VOICE_ID");
+  const audioJobs = new Map<string, Promise<Uint8Array>>();
+  function role(user: User, ...roles: Role[]) {
+    if (!roles.includes(user.role)) throw new InputError(403, "This action is unavailable for your role.");
+  }
+  function classAccess(user: User, classLevel: string) {
+    if (!user.classes.includes(classLevel)) throw new InputError(403, "This class is outside your assigned classes.");
+  }
+  function providerBudget(user: User) {
+    if (!limit(`provider:${user.id}`, 18, 60_000) || !limit("provider-global", 34, 60_000) ||
+        !limit(`provider-daily:${user.id}`, 100, 86_400_000) || !limit("provider-global-daily", 200, 86_400_000)) {
+      throw new InputError(429, "You have reached the provider limit for this demo. Wait before trying again.");
+    }
+  }
+  function need(feature: boolean, name: string) {
+    if (!feature) throw new InputError(503, `${name} needs a server API key. Demo lessons and transcript search are available.`);
+  }
+  function sendAudio(request: IncomingMessage, response: ServerResponse, wav: Uint8Array) {
+    return sendMedia(request, response, wav, "audio/wav");
+  }
+  function sendMedia(request: IncomingMessage, response: ServerResponse, media: Uint8Array, type: string) {
+    const headers = { "Content-Type": type, "Accept-Ranges": "bytes", "Cache-Control": "private, no-store" };
+    const header = request.method === "GET" ? request.headers.range : undefined;
+    if (!header) {
+      response.writeHead(200, { ...headers, "Content-Length": media.length });
+      return response.end(media);
+    }
+    const range = header.match(/^bytes=(\d*)-(\d*)$/);
+    if (range && (range[1] || range[2])) {
+      const start = range[1] ? Number(range[1]) : Math.max(0, media.length - Number(range[2]));
+      const end = range[1] && range[2] ? Math.min(media.length - 1, Number(range[2])) : media.length - 1;
+      if (start <= end) {
+        const part = media.subarray(start,end + 1);
+        response.writeHead(206, { ...headers, "Content-Length": part.length, "Content-Range": `bytes ${start}-${end}/${media.length}` });
+        return response.end(part);
+      }
+    }
+    response.writeHead(416, { "Content-Range": `bytes */${media.length}` });
+    return response.end();
+  }
+  const server = createServer(async (request, response) => {
+    response.setHeader("X-Content-Type-Options", "nosniff");
+    response.setHeader("Referrer-Policy", "no-referrer");
+    response.setHeader("Permissions-Policy", "microphone=(self), camera=()");
+    response.setHeader("Content-Security-Policy", "default-src 'self'; media-src 'self' blob: https:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'");
+    const path = request.url?.split("?")[0] ?? "/";
+    const method = request.method;
+    try {
+      // Refuse foreign Host values even when DNS resolves them to this local server.
+      if (!/^(localhost|127\.0\.0\.1|\[::1\])(:\d{1,5})?$/i.test(request.headers.host ?? "")) {
+        throw new InputError(403, "Open CLEARN using its localhost address.");
+      }
+      if (method === "GET" && assets.has(path)) {
+        const [name, type] = assets.get(path)!;
+        const data = await readFile(new URL(`../public/${name}`, import.meta.url));
+        response.writeHead(200, { "Content-Type": type, "Cache-Control": "no-cache" });
+        response.end(data);
+        return;
+      }
+      if (method === "POST" || method === "PUT") {
+        const origin = request.headers.origin;
+        if (request.headers["sec-fetch-site"] === "cross-site" ||
+            (origin && origin !== `http://${request.headers.host}` && origin !== `https://${request.headers.host}`)) {
+          throw new InputError(403, "Open CLEARN directly to perform this action.");
+        }
+      }
+      const token = request.headers.cookie?.match(/(?:^|;\s*)clearn_session=([\w-]{43})(?:;|$)/)?.[1] ?? "";
+      const secure = (request.socket instanceof TLSSocket && request.socket.encrypted) || process.env.CLEARN_SECURE_COOKIE === "1";
+      const cookie = (value: string, age: number) =>
+        `clearn_session=${value}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${age}${secure ? "; Secure" : ""}`;
+      if (path === "/api/login" && method === "POST") {
+        if (!limit(`login:${request.socket.remoteAddress}`, 12, 60_000) || !limit("login-global", 60, 60_000)) {
+          throw new InputError(429, "Too many sign-in attempts. Try again in a minute.");
+        }
+        const input = await fields(request);
+        if (typeof input.id !== "string" || typeof input.password !== "string" ||
+            input.id.length > 40 || input.password.length > 100) {
+          throw new InputError(401, "Invalid ID or password.");
+        }
+        const logged = accounts.login(input.id.trim(), input.password);
+        if (!logged) throw new InputError(401, "Invalid ID or password.");
+        accounts.logout(token);
+        response.setHeader("Set-Cookie", cookie(logged.token, Math.max(1, Math.ceil(lifetime / 1000))));
+        return json(response, 200, logged.account);
+      }
+      if (path === "/api/logout" && method === "POST") {
+        accounts.logout(token);
+        response.setHeader("Set-Cookie", cookie("", 0));
+        return json(response, 200, { ok: true });
+      }
+      const user = accounts.session(token);
+      if (path === "/api/session" && method === "GET") return json(response, 200, { user: user ?? null });
+      if (path.startsWith("/api/") && !user) throw new InputError(401, "Sign in to access CLEARN.");
+      if (!user) throw new InputError(404, "Page not found.");
+      if (path.startsWith("/api/") && (!limit(`api:${token}`, 180, 60_000) || !limit("api-global", 900, 60_000))) {
+        throw new InputError(429, "Too many workspace requests. Try again in a minute.");
+      }
+      if (readOnly && method !== "GET" && !(method === "POST" &&
+          (["/api/explore", "/api/insights"].includes(path) || /^\/api\/lessons\/[a-z0-9-]{1,60}\/questions$/.test(path)))) {
+        throw new InputError(403, "This read-only preview uses sample data. Changes and recordings are disabled.");
+      }
+      if (method === "GET" && path === "/api/status") {
+        return json(response, 200, { mode: gemini && stt && tts ? "live" : gemini || stt ? "partial" : "demo", readOnly, gemini, stt, tts, classes: user.classes, subjects });
+      }
+      if (method === "GET" && path === "/api/progress") {
+        role(user, "student");
+        return json(response, 200, assessment.progress(user.id).filter(item => {
+          const lesson = store.get(String(item.lessonId));
+          return lesson?.school === user.school && user.classes.includes(lesson.classLevel);
+        }));
+      }
+      if (method === "GET" && path === "/api/missed") {
+        role(user, "student");
+        return json(response, 200, school.missed(user));
+      }
+      if (method === "GET" && path === "/api/attendance") {
+        role(user, "teacher");
+        return json(response, 200, store.list(user,true).filter(lesson=>lesson.teacherId===user.id));
+      }
+      const attendanceRoute = path.match(/^\/api\/attendance\/([a-z0-9-]{1,60})$/);
+      if (attendanceRoute && (method === "GET" || method === "POST")) {
+        role(user, "teacher");
+        const lesson = store.get(attendanceRoute[1]);
+        if (!lesson?.publishedAt || lesson.school !== user.school || lesson.teacherId !== user.id ||
+            !user.classes.includes(lesson.classLevel)) throw new InputError(404, "Class session not found.");
+        const roster = school.roster(user.school,lesson.classLevel,lesson.id);
+        if (method === "POST") {
+          const data = await fields(request);
+          const studentId = field(data,"studentId","Student",40);
+          const status = field(data,"status","Attendance",10);
+          if (!roster.some(row=>row.id===studentId) || !["present","absent","unknown"].includes(status)) {
+            throw new InputError(400, "Choose a student in this class and a valid attendance status.");
+          }
+          school.mark(lesson.id,studentId,status,user.id);
+          return json(response,200,school.roster(user.school,lesson.classLevel,lesson.id));
+        }
+        return json(response,200,roster);
+      }
+      if (path === "/api/resources" && method === "GET") {
+        role(user, "teacher","student","officer");
+        return json(response, 200, school.list(user,user.role==="teacher"));
+      }
+      if (path === "/api/resources" && method === "POST") {
+        role(user, "teacher");
+        const data = await fields(request);
+        const classLevel = field(data,"classLevel","Class",20);
+        classAccess(user,classLevel);
+        const subject = field(data,"subject","Subject",30);
+        if (!subjects.includes(subject)) throw new InputError(400,"Choose a valid subject.");
+        const url = field(data,"url","Video URL",1400);
+        let videoURL: URL;
+        try { videoURL = new URL(url); } catch { throw new InputError(400,"Enter a valid HTTPS video link."); }
+        if (videoURL.protocol !== "https:" || videoURL.username || videoURL.password || !/\.(mp4|webm|ogv)$/i.test(videoURL.pathname)) {
+          throw new InputError(400,"Use a direct HTTPS link to a permitted MP4, WebM, or Ogg video.");
+        }
+        const lessonId = field(data,"lessonId","Related lesson",60,true);
+        const related = lessonId ? store.get(lessonId) : undefined;
+        if (lessonId && (related?.school !== user.school || related.teacherId !== user.id ||
+            related.classLevel !== classLevel || related.subject !== subject || !related.publishedAt)) {
+          throw new InputError(400,"Choose a published lesson you manage in that class and subject.");
+        }
+        const id = school.add(user,{classLevel,subject,url:videoURL.toString(),lessonId:lessonId || null,duration:null,
+          title:field(data,"title","Title",120), chapter:field(data,"chapter","Chapter",90), topic:field(data,"topic","Topic",90),
+          description:field(data,"description","Description",350),source:field(data,"source","Source attribution",160)});
+        return json(response,201,school.get(id));
+      }
+      const generationRoute=path.match(/^\/api\/generate-lesson\/([a-z0-9-]{1,60})$/);
+      if(generationRoute&&(method==="GET"||method==="POST")) {
+        role(user,"teacher");
+        const lesson=store.get(generationRoute[1]);
+        if(!lesson?.publishedAt || lesson.school!==user.school || lesson.teacherId!==user.id || !user.classes.includes(lesson.classLevel)){
+          throw new InputError(404,"Choose a published transcript from a class you manage.");
+        }
+        if(method==="GET")return json(response,200,narrationJobs.get(lesson.id)??{state:"idle"});
+        need(gemini&&tts,"Narrated lesson generation");
+        if(narrationJobs.get(lesson.id)?.state==="running")return json(response,202,narrationJobs.get(lesson.id));
+        const voice=cartesiaVoice();
+        const narrationSpeed=0.86;
+        const config=`v2:${setting("GEMINI_MODEL")??"gemini-3.5-flash-lite"}:${voice}:sonic-3.6:${narrationSpeed}`;
+        const id=narratedId(lesson.id,lesson.revision,lesson.topic,config);
+        const existing=school.get(id);
+        if(existing?.status==="removed")throw new InputError(409,"The cached resource was removed.");
+        if(existing?.duration) {
+          const state={state:"done" as const,detail:"Loaded the saved narrated lesson.",resource:id,duration:existing.duration};
+          narrationJobs.set(lesson.id,state);
+          return json(response,200,state);
+        }
+        if(narrationJobs.size>=40)for(const [key,value] of narrationJobs)if(value.state!=="running")narrationJobs.delete(key);
+        if([...narrationJobs.values()].filter(value=>value.state==="running").length>=2)throw new InputError(429,"Other lessons are being prepared. Try again shortly.");
+        const state:{ state:"running"|"done"|"failed"; detail:string; resource?:string; duration?:number }={state:"running",detail:"Writing scenes from the published transcript…"};
+        narrationJobs.set(lesson.id,state);
+        void (async ()=>{
+          try {
+            let plan=narrated.plan(id);
+            if(!plan) {
+              providerBudget(user);
+              plan=await writeLesson(lesson.topic,lesson.segments);
+              school.add(user,{classLevel:lesson.classLevel,subject:lesson.subject,topic:lesson.topic,chapter:lesson.topic,
+                title:plan.title,description:plan.objective,source:"AI-generated from the published classroom transcript",
+                url:"",lessonId:lesson.id,duration:null},"narrated",id);
+              narrated.savePlan(id,plan);
+            }
+            for(const [index,scene] of plan.scenes.entries()) {
+              state.detail=`Narrating scene ${index+1} of ${plan.scenes.length}…`;
+              if(narrated.narration(id,index))continue;
+              providerBudget(user);
+              narrated.saveAudio(id,index,await synthesize(cartesiaHeaders(),voice,scene.narration,narrationSpeed));
+            }
+            state.duration=narrated.complete(id,plan.title,plan.objective);
+            state.resource=id;state.state="done";state.detail="Ready for teacher review.";
+          }catch(error){
+            state.state="failed";
+            state.detail=error instanceof SmokeError && /source|scene/.test(error.message) && !/HTTP/.test(error.message)
+              ? error.message
+              : "Generation was interrupted. Retry to reuse any completed scenes.";
+          }
+        })();
+        return json(response,202,state);
+      }
+      const playerRoute=path.match(/^\/api\/narrated\/([a-z0-9-]{1,60})(?:\/([0-3])\/audio)?$/);
+      if(playerRoute&&method==="GET") {
+        role(user,"teacher","student","officer");
+        const [,id,scene]=playerRoute;
+        const resource=school.get(id);
+        if(!resource||resource.kind!=="narrated"||resource.school!==user.school||!user.classes.includes(resource.classLevel)||
+           resource.status==="removed"||(resource.status!=="approved"&&!(user.role==="teacher"&&resource.teacher===user.id))){
+          throw new InputError(404,"Narrated lesson not found.");
+        }
+        const plan=narrated.plan(id);
+        if(!plan||!narrated.ready(id))throw new InputError(409,"The narration is not finished.");
+        if(scene!==undefined) {
+          const audio=narrated.narration(id,Number(scene));
+          if(!audio)throw new InputError(404,"Narration is unavailable.");
+          return sendAudio(request,response,audio.audio);
+        }
+        return json(response,200,{...plan,lessonId:resource.lessonId,status:resource.status,duration:resource.duration});
+      }
+      const resourceRoute = path.match(/^\/api\/resources\/([a-z0-9-]{1,60})\/(media|review|watched)$/);
+      if (resourceRoute) {
+        role(user,"teacher","student","officer");
+        const [,id,action] = resourceRoute;
+        const resource = school.get(id);
+        if (!resource || resource.school!==user.school || !user.classes.includes(resource.classLevel) ||
+            (resource.status!=="approved" && !(user.role==="teacher" && resource.teacher===user.id))) {
+          throw new InputError(404,"Resource not found.");
+        }
+        if (action==="media" && method==="GET" && resource.kind==="sample") {
+          const filename = { "demo-fractions": "fractions.mp4", "demo-water": "water.mp4" }[id];
+          if (!filename) throw new InputError(404,"Video not found.");
+          return sendMedia(request,response,await readFile(new URL(`../public/media/${filename}`,import.meta.url)),"video/mp4");
+        }
+        if (action==="review" && method==="POST") {
+          role(user,"teacher");
+          if (resource.teacher!==user.id || resource.kind==="sample" || resource.status==="removed") throw new InputError(403,"Resource cannot be changed.");
+          const decision = (await fields(request)).approved;
+          if (typeof decision !== "boolean") throw new InputError(400,"Choose whether to approve or remove this resource.");
+          if(decision&&resource.kind==="narrated"&&!narrated.ready(id))throw new InputError(409,"Wait until all scenes finish generating.");
+          school.moderate(id,decision);
+          return json(response,200,{ok:true});
+        }
+        if (action==="watched" && method==="POST") {
+          role(user,"student");
+          if (resource.lessonId) school.record(user.id,resource.lessonId,"watched",id);
+          return json(response,200,{ok:true});
+        }
+      }
+      if (path==="/api/explore" && method==="POST") {
+        role(user,"student");
+        const query = field(await fields(request),"query","Search request",350);
+        const lessons = resolveTopics(store.list(user,true),query);
+        const resources = resolveTopics(school.list(user),query);
+        const topics = [...new Set([...lessons,...resources].map(item=>item.topic))];
+        const intent = /\b(test|quiz|assess)\b/i.test(query) ? "assessment" :
+          /\b(video|watch|play)\b/i.test(query) ? "videos" : /\b(missed|catch up|absent)\b/i.test(query) ? "missed" : "doubt";
+        return json(response,200,{ intent, topics, lessons:lessons.map(({id,title,topic,subject})=>({id,title,topic,subject})),
+          resources:resources.map(({id,title,topic})=>({id,title,topic})) });
+      }
+      if (path==="/api/insights" && (method==="GET" || method==="POST")) {
+        role(user,"teacher","officer");
+        const query=method==="POST"?field(await fields(request),"query","Insight question",350):"";
+        const view=academic.dashboard(user,store.list(user,true),query);
+        let answer="";
+        if (query) {
+          if (/\b(catch|missed|absent|absence)\b/i.test(query)) answer=`${view.absences} recorded absence(s), including ${view.sampleAbsences} sample record(s). ${view.needCatchup} learner(s) have a recorded absence with no linked learning action yet.`;
+          else if (/\b(feedback|comments)\b/i.test(query)) answer=view.themes.length?view.themes.map(x=>`${x.theme}: ${x.count}`).join(" · "):"There is no submitted feedback for this selection.";
+          else if (/\b(gap|gaps|struggl\w*|understanding|help|support)\b/i.test(query)) answer=view.gaps.length ?
+            `Based on ${view.indicatorCount} latest indicators across ${view.learners} learner(s), suggested review: ${view.gaps.slice(0,4).map(x=>`${x.concept} (${x.learners} learner(s))`).join(", ")}.` :
+            view.indicatorCount > view.outcomes["Insufficient evidence"] ? "There are no recorded gaps in these assessments." :
+              view.indicatorCount ? "The submitted answers do not yet provide enough evidence to identify a learning gap." : "There are no assessments in this selection yet.";
+          else if (/\b(coverage|taught|concepts|topics|evidence|evidenced|transcript|curriculum|week)\b/i.test(query)) {
+            const missing=/\b(not|missing|uncovered)\b/i.test(query);
+            const concepts=view.coverage.filter(row=>missing?row.status!=="Evidenced":row.evidence.length>0);
+            answer=concepts.length?concepts.slice(0,8).map(row=>`${row.concept} · ${row.status}`).join(" / "):
+              `There is no matching transcript evidence for this question. ${view.lessons.length} published lesson(s) are in scope.`;
+          } else answer="Try asking about curriculum evidence, learning gaps, feedback, or missed classes.";
+        }
+        return json(response,200,{...view,answer});
+      }
+      if (path==="/api/curriculum" && method==="POST") {
+        role(user,"officer");
+        const data=await fields(request);
+        const classLevel=field(data,"classLevel","Class",20);
+        const subject=field(data,"subject","Subject",30);
+        classAccess(user,classLevel);
+        if(!subjects.includes(subject))throw new InputError(400,"Choose a valid subject.");
+        const keywords=field(data,"keywords","Evidence terms",200).split(",").map(value=>value.trim()).filter(Boolean);
+        if(!keywords.length||keywords.length>8||keywords.some(word=>word.length<3))throw new InputError(400,"Enter one to eight comma-separated search terms of at least three characters.");
+        academic.plan(user,classLevel,subject,field(data,"concept","Planned concept",100),keywords.join(","));
+        return json(response,200,{ok:true});
+      }
+      if (path==="/api/parent" && method==="GET") {
+        role(user,"parent");
+        return json(response,200,accounts.children(user).map(child=>({
+          id:child.id,name:child.name,classes:child.classes,teachers:inbox.teachers(user,child.id),
+          missed:school.missed(child),
+          lessons:store.list(child,true).slice(0,10).map(({id,title,subject,topic,lessonDate,sample})=>({id,title,subject,topic,lessonDate,sample})),
+          attempts:assessment.progress(child.id).filter(item=>{
+            const lesson=store.get(String(item.lessonId));
+            return lesson?.school===child.school&&child.classes.includes(lesson.classLevel);
+          }),
+        })));
+      }
+      if (path==="/api/conversations" && (method==="GET" || method==="POST")) {
+        role(user,"parent","teacher");
+        if(method==="GET")return json(response,200,inbox.list(user));
+        role(user,"parent");
+        const data=await fields(request);
+        const id=inbox.start(user,field(data,"student","Linked child",40),field(data,"teacher","Assigned teacher",40));
+        if(!id)throw new InputError(404,"No assigned teacher and linked child match this request.");
+        return json(response,201,{id});
+      }
+      const conversationRoute=path.match(/^\/api\/conversations\/([a-z0-9-]{1,60})(?:\/(messages|resolve))?$/);
+      if(conversationRoute) {
+        role(user,"parent","teacher");
+        const [,id,action]=conversationRoute;
+        const thread=inbox.get(user,id);
+        if(!thread)throw new InputError(404,"Conversation not found.");
+        if(method==="GET"&&!action)return json(response,200,inbox.thread(user,id));
+        if(method==="POST"&&action==="resolve"){
+          role(user,"teacher");inbox.resolve(user,id);return json(response,200,{ok:true});
+        }
+        if(method==="POST"&&action==="messages"){
+          if(thread.resolvedAt)throw new InputError(409,"This conversation has been resolved.");
+          if(!limit(`messages:${user.id}`,10,60_000))throw new InputError(429,"Please wait before sending more messages.");
+          const type=request.headers["content-type"]??"";
+          if(!type.startsWith("multipart/form-data;"))throw new InputError(415,"Attach a recording and its reviewed transcript.");
+          const payload=await body(request,audioLimit+16_384);
+          const form=await new Response(new Uint8Array(payload),{headers:{"Content-Type":type}}).formData().catch(()=>null);
+          const audio=form?.get("audio");
+          if(!(audio instanceof File))throw new InputError(400,"No voice recording was attached.");
+          const reviewed=field({text:form?.get("transcript")},"text","Reviewed transcript",2000);
+          const checked=validateAudio(Buffer.from(await audio.arrayBuffer()),audio.type);
+          const key=inbox.send(user,id,reviewed,checked.mime,checked.bytes);
+          if(!key)throw new InputError(409,"The conversation was resolved before the message arrived.");
+          return json(response,201,{id:key});
+        }
+      }
+      const voiceRoute=path.match(/^\/api\/messages\/([a-z0-9-]{1,60})\/audio$/);
+      if(voiceRoute&&method==="GET"){
+        role(user,"parent","teacher");
+        const audio=inbox.audio(user,voiceRoute[1]);
+        if(!audio)throw new InputError(404,"Message audio not found.");
+        return sendMedia(request,response,audio.bytes,audio.mime);
+      }
+      const assessmentRoute = path.match(/^\/api\/assessments\/([a-z0-9-]{1,60})(?:\/([012])\/(attempt|audio))?$/);
+      if (assessmentRoute && (method === "GET" || method === "POST")) {
+        role(user, "student");
+        const [, id, indexText, action] = assessmentRoute;
+        const lesson = store.get(id);
+        if (!lesson?.publishedAt || lesson.school !== user.school || !user.classes.includes(lesson.classLevel)) {
+          throw new InputError(404, "Lesson not found.");
+        }
+        let items = assessment.get(id, lesson.revision);
+        if (!action && method === "POST" && !items) {
+          need(gemini, "Assessment generation");
+          const cacheKey = `${id}:${lesson.revision}`;
+          let job = assessmentJobs.get(cacheKey);
+          if (!job) {
+            providerBudget(user);
+            job = draftAssessment(lesson.segments).then((plan) => {
+              assessment.save(id, lesson.revision, plan);
+              return plan;
+            }).finally(() => { assessmentJobs.delete(cacheKey); });
+            assessmentJobs.set(cacheKey, job);
+          }
+          items = await job;
+        }
+        if (!action) return json(response, 200, items?.map(({ prompt, kind, concept }) => ({ prompt, kind, concept })) ?? []);
+        if (!items) throw new InputError(404, "Prepare the questions first.");
+        const index = Number(indexText);
+        const item = items[index];
+        if (action === "attempt" && method === "POST") {
+          const answer = field(await fields(request), "response", "Reviewed answer", 1400);
+          need(gemini, "Learning feedback");
+          providerBudget(user);
+          return json(response, 201, assessment.attempt(id, lesson.revision, index, user.id, answer, await assess(item, answer), item));
+        }
+        if (action === "audio" && method === "POST") {
+          need(tts, "Spoken assessment prompt");
+          const voice = cartesiaVoice();
+          const config = `${voice}:sonic-3.6:en`;
+          const saved = assessment.audio(id, lesson.revision, index, config);
+          if (saved) return sendAudio(request, response, saved);
+          const cacheKey = `assessment:${id}:${lesson.revision}:${index}:${config}`;
+          let job = audioJobs.get(cacheKey);
+          if (!job) {
+            providerBudget(user);
+            job = synthesize(cartesiaHeaders(), voice, item.prompt).then((wav) => {
+              assessment.saveAudio(id, lesson.revision, index, config, wav);
+              return wav;
+            }).finally(() => { audioJobs.delete(cacheKey); });
+            audioJobs.set(cacheKey, job);
+          }
+          return sendAudio(request, response, await job);
+        }
+      }
+      if (method === "GET" && ["/api/lessons", "/api/drafts"].includes(path)) {
+        role(user, ...(path === "/api/drafts" ? ["teacher"] as const : ["teacher","student","officer"] as const));
+        return json(response, 200, store.list(user, path === "/api/lessons"));
+      }
+      if (method === "POST" && path === "/api/transcriptions") {
+        need(stt, "Transcription");
+        const { bytes, mime, filename } = await recording(request);
+        providerBudget(user);
+        return json(response, 200, { transcript: await transcribeRecording(cartesiaHeaders(), bytes, mime, filename) });
+      }
+      if (method === "POST" && path === "/api/drafts") {
+        role(user, "teacher");
+        const input = lessonInput(await fields(request));
+        classAccess(user, input.classLevel);
+        return json(response, 201, store.create(input, user));
+      }
+      const lessonRoute = path.match(/^\/api\/(drafts|lessons)\/([a-z0-9-]{1,60})(?:\/(summary|publish|questions|feedback))?$/);
+      if (lessonRoute) {
+        const [, scope, id, action] = lessonRoute;
+        role(user, ...(scope === "drafts" ? ["teacher"] as const : ["teacher","student","officer"] as const));
+        const lesson = store.get(id);
+        if (!lesson || lesson.school !== user.school || !user.classes.includes(lesson.classLevel) ||
+            (scope === "lessons" && !lesson.publishedAt) || (scope === "drafts" && (lesson.sample || lesson.teacherId !== user.id))) {
+          throw new InputError(404, "Lesson not found.");
+        }
+        if (method === "GET" && !action) return json(response, 200, lesson);
+        if (scope==="lessons" && action==="feedback" && method==="POST") {
+          role(user,"student");
+          if(!limit(`feedback:${user.id}`,12,60_000))throw new InputError(429,"Please wait before submitting more feedback.");
+          const value=field(await fields(request),"text","Feedback transcript",700);
+          return json(response,201,{theme:academic.addFeedback(id,user.id,value)});
+        }
+        if (scope === "drafts") {
+          if (method === "PUT" && !action) {
+            const data = await fields(request);
+            const input = lessonInput(data);
+            classAccess(user, input.classLevel);
+            const updated = store.update(id, revision(data), input);
+            if (!updated) throw new InputError(409, "This lesson changed or is published. Reopen it to see the latest version.");
+            return json(response, 200, updated);
+          }
+          if (method === "POST" && (action === "summary" || action === "publish")) {
+            const rev = revision(await fields(request));
+            if (lesson.publishedAt || lesson.revision !== rev) throw new InputError(409, "This lesson changed or is published. Reopen it.");
+            if (!lesson.transcript) throw new InputError(400, "Add and review a transcript first.");
+            if (action === "publish") {
+              const published = store.publish(id, rev);
+              if (!published) throw new InputError(409, "This lesson changed. Reopen it and try again.");
+              return json(response, 200, published);
+            }
+            need(gemini, "Lesson summary");
+            if (lesson.summary) return json(response, 200, lesson);
+            providerBudget(user);
+            const result = await summarize(lesson.transcript);
+            const updated = store.saveSummary(id, rev, result.summary, result.concepts);
+            if (!updated) throw new InputError(409, "The draft changed during summarization. Reopen it and try again.");
+            return json(response, 200, updated);
+          }
+        }
+        if (scope === "lessons" && action === "questions") {
+          role(user, "student");
+          if (method === "GET") return json(response, 200, store.history(id, user.id));
+          if (method === "POST") {
+            const question = field(await fields(request), "question", "Question", 500);
+            const reply = await answerQuestion(lesson.segments, question, gemini, () => providerBudget(user));
+            if (readOnly) return json(response, 200, { ...reply, question, createdAt: new Date().toISOString(), hasAudio: false });
+            school.record(user.id,lesson.id,"question");
+            return json(response, 201, store.addQuestion(id, user.id, question, reply));
+          }
+        }
+      }
+      const speechRoute = path.match(/^\/api\/questions\/([a-z0-9-]{1,60})\/audio$/);
+      if (speechRoute && (method === "GET" || method === "POST")) {
+        role(user, "student");
+        const id = speechRoute[1];
+        const saved = store.speech(id, user.id);
+        const lesson = saved && store.get(saved.lessonId);
+        if (!saved || saved.source !== "gemini" || !lesson?.publishedAt || lesson.school !== user.school || !user.classes.includes(lesson.classLevel)) {
+          throw new InputError(404, "This answer has no live narration.");
+        }
+        if (saved.audio) return sendAudio(request, response, saved.audio);
+        if (method === "GET") throw new InputError(404, "Audio has not been generated yet.");
+        need(tts, "Answer audio");
+        let job = audioJobs.get(id);
+        if (!job) {
+          providerBudget(user);
+          job = synthesize(cartesiaHeaders(), cartesiaVoice(), saved.answer).then((wav) => {
+            store.saveAudio(id, wav);
+            return wav;
+          }).finally(() => { audioJobs.delete(id); });
+          audioJobs.set(id, job);
+        }
+        return sendAudio(request, response, await job);
+      }
+      throw new InputError(404, "Page or action not found.");
+    } catch (error) {
+      if (error instanceof InputError) return json(response, error.status, { error: error.message });
+      if (error instanceof SmokeError) {
+        const reason = error.message;
+        if (reason.startsWith("No speech")) return json(response, 422, { error: reason });
+        if (reason.includes("HTTP 429")) return json(response, 429, { error: "The provider is rate limiting requests. Wait a moment and retry." });
+        if (/HTTP (400|401|403|404)|must be|Set GEMINI_MODEL/.test(reason)) {
+          return json(response, 502, { error: "The provider rejected the request. Check the server’s key, model or voice settings, and try again." });
+        }
+        return json(response, 502, { error: "The provider did not complete this request. Please retry in a moment." });
+      }
+      console.error("CLEARN request failed unexpectedly.");
+      return json(response, 500, { error: "Something went wrong. Try again or restart the local server." });
+    }
+  });
+  server.on("close", store.close);
+  return server;
+}
+
+if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+  const port = Number(process.env.PORT ?? 3000);
+  const host = process.env.HOST ?? "127.0.0.1";
+  const db = process.env.CLEARN_DB ?? fileURLToPath(new URL("../data/clearn.sqlite", import.meta.url));
+  const server = createApp(db, { demo: process.env.CLEARN_DEMO === "1", readOnly: process.env.CLEARN_READ_ONLY === "1" });
+  server.listen(port, host, () => console.log(`CLEARN is ready at http://localhost:${port}`));
+}

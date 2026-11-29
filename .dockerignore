@@ -1,0 +1,15 @@
+# Send only the files that the image copies into /app.
+**
+!package.json
+!package-lock.json
+!src/*.ts
+!public/*.html
+!public/*.css
+!public/*.js
+!public/mark.svg
+!public/classroom.png
+!public/media/fractions.png
+!public/media/fractions.mp4
+!public/media/water.png
+!public/media/water.mp4
+!fixtures/classroom-question.wav

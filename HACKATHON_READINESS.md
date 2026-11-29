@@ -1,0 +1,39 @@
+# CLEARN submission readiness
+
+**29 November 2026, IST.** The Phase 5 release candidate passed the local, key-free judge simulation. Public GitHub publication and verification from an anonymous clone are pending approval.
+
+## Phase 5 release results
+
+| Check | Observed result |
+| --- | --- |
+| Recovery checkpoint | Saved a copy of the 42 candidate files and an SQLite snapshot before making release changes. The snapshot passed SQLite integrity checking. The server, browser code, tests, sample assets, Dockerfile and Compose file matched the pre-release checkpoint. |
+| Clean Compose startup | `docker compose up` built and launched the staged Git archive with Docker 29.9.3, Compose v5.7.1 and Node 24.22.3 in the container. The clean copy had no keys, `.env`, `.env.local`, private database, existing `node_modules` or existing volume. Port `3000` inside the container was published only on a separate loopback port for the test. |
+| Judge workflow | Chrome signed in to all four seeded accounts. The teacher published a fictional lesson and marked an absence. The student saw the lesson, read verbatim transcript excerpts and played the bundled fractions MP4. The parent saw the linked learner's lesson and the officer retrieved transcript evidence. The water-cycle MP4 returned authorised partial content. Provider-dependent actions displayed a clear unavailable message. |
+| Persistence | The isolated Compose restart retained the same student session, marked absence and saved question. The test used its own named SQLite volume. |
+| Read-only preview | A separate container with synthetic settings kept all provider capabilities disabled. It rejected recording and assessment writes, kept local transcript questions ephemeral across two browser sessions, and logged zero provider requests during the walkthrough. |
+| Automated checks | A clean install from `package-lock.json`, `npm run check`, and `npm test` passed. **8 tests passed, 0 failed, 0 skipped.** |
+| Original source count | **2,938 nonblank, non-comment TypeScript and JavaScript lines** across 19 runtime files, with 3,058 physical lines. Tests, development scripts, HTML, CSS, templates, documentation, media, generated artifacts and dependencies are excluded. This exceeds the approximately 300 lines requested in the brief. |
+| Secret and privacy audit | Checked the 42 release paths, staged Git blobs, all existing local Git objects, Git ignore rules and the Docker build context. At baseline, Git had no committed history and 99 local objects. No configured Gemini or Cartesia keys or matching session records were found in the candidate data. The checked image, container environment, frontend responses and logs were also clear of those keys. The Docker context contained only 31 required runtime files and blocked all 14 harmless samples of excluded files. |
+
+The published package is intended to include the application, test code, Docker setup, documentation and fictional sample media. The placeholder-only `.env.example` documents optional configuration. Local configuration, SQLite, private recordings, installed modules and audit artifacts are excluded.
+
+## Submission checklist
+
+- [x] Inclusive education problem and the four roles are introduced on the sign-in page and in the [README](README.md).
+- [x] One-command local startup with `docker compose up`. The staged Git archive ran with fictional accounts and no environment file.
+- [x] Teacher publishing, attendance, student catch-up, topic video, transcript evidence, parent linkage, and officer insights were exercised in the key-free judge copy.
+- [x] Voice recording, transcription controls, spoken search, learning feedback and parent–teacher messages were exercised with controlled providers. Live Cartesia and Gemini spot checks used fictional examples.
+- [x] The generated 76-second fractions lesson was verified as a four-scene narrated browser lesson with teacher approval. Two original prerecorded samples are bundled as MP4 files.
+- [x] The release meets the brief's approximate 300-line threshold.
+- [x] Build, type check, eight automated tests, Chrome role workflows and Docker persistence were verified from clean release files. See the [Phase 4 report](VERIFICATION.md) for the earlier live-provider and desktop, tablet and phone checks.
+- [x] API keys, private data and local recordings are excluded from the intended submission. The document and app identify demonstration data as fictional.
+- [x] The restricted read-only preview was verified in a separate loopback container.
+- [ ] Obtain explicit approval to create and publish the proposed public GitHub repository.
+- [ ] Record the repository URL, verify anonymous access, and repeat `docker compose up` from a fresh public clone.
+- [ ] Confirm the submission deadline and any additional deliverables in the entrant portal. The project brief lists **30 November 2026 at 11:59 PM IST**. The organiser's public Round 2 page lists **29 November** and gives no cutoff time on that schedule. [Scaler × Wispr Flow event page](https://hackos.scaler.com/wispr/)
+- [ ] Complete device-based listening and accessibility checks if using a live microphone during judging. The browser audit used synthetic audio and emulated viewports.
+- [ ] Submit the verified repository URL through the entrant portal when authorised.
+
+## Remaining limits
+
+The clean package includes two prerecorded MP4 samples. The audited 76-second example uses a browser player with timed scenes and WAV narration from the local generated-resource database. A clean copy can generate a similar resource with optional Cartesia and Gemini services. Physical listening and assistive technology checks, additional languages, and public application hosting remain unverified. The demo uses fictional data and reports no measured educational outcomes.
