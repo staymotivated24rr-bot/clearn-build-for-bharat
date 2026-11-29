@@ -13,6 +13,9 @@ import { openStore, type LessonInput } from "./db.ts";
 import { SmokeError, setting } from "./http.ts";
 import { answerQuestion, summarize } from "./learning.ts";
 import { cartesiaHeaders, cartesiaVoice, synthesize, transcribeRecording } from "./providers.ts";
+import { teaching, type Scope } from "./teaching.ts";
+import { teachingDemo } from "./teaching-demo.ts";
+import { defaultWeights, factors, suggestMarks, validateSpans, weightedScore, type Factor } from "./teaching-rubric.ts";
 
 class InputError extends Error {
   status: number;
@@ -30,6 +33,7 @@ const assets = new Map([
   ["/learning-views.js", ["learning-views.js", "text/javascript; charset=utf-8"]],
   ["/classroom-views.js", ["classroom-views.js", "text/javascript; charset=utf-8"]],
   ["/insight-views.js", ["insight-views.js", "text/javascript; charset=utf-8"]],
+  ["/teaching-view.js", ["teaching-view.js", "text/javascript; charset=utf-8"]],
   ["/family-views.js", ["family-views.js", "text/javascript; charset=utf-8"]],
   ["/narrated-player.js", ["narrated-player.js", "text/javascript; charset=utf-8"]],
   ["/media/fractions.png", ["media/fractions.png", "image/png"]],
@@ -111,6 +115,14 @@ function revision(data: Record<string, unknown>): number {
   return data.revision;
 }
 
+function teachingDate(data:Record<string,unknown>, key:string) {
+  const value=field(data,key,"Date",10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)||!Number.isFinite(Date.parse(value))||new Date(value).toISOString().slice(0,10)!==value) {
+    throw new InputError(400,"Choose a valid calendar date.");
+  }
+  return value;
+}
+
 function validateAudio(bytes:Buffer, type:string) {
   const mime=type.split(";")[0].trim().toLowerCase();
   const formats = new Map<string, [string, (bytes: Buffer) => boolean]>([
@@ -144,6 +156,8 @@ export function createApp(filename: string, { demo = false, readOnly = false, se
   const assessment = assessments(store.db);
   const school = classroom(store.db);
   const academic = insights(store.db);
+  const sampleTeaching = readOnly ? teachingDemo() : undefined;
+  const intelligence = sampleTeaching ?? teaching(store.db,store.get);
   const inbox = messaging(store.db);
   const narrated = narratedLibrary(store.db);
   const narrationJobs = new Map<string,{ state:"running"|"done"|"failed"; detail:string; resource?:string; duration?:number }>();
@@ -154,11 +168,20 @@ export function createApp(filename: string, { demo = false, readOnly = false, se
   const tts = stt && !!setting("CARTESIA_VOICE_ID");
   const audioJobs = new Map<string, Promise<Uint8Array>>();
   const messageJobs = new Map<string, Promise<void>>();
+  const teachingJobs = new Map<string,Promise<void>>();
   function role(user: User, ...roles: Role[]) {
     if (!roles.includes(user.role)) throw new InputError(403, "This action is unavailable for your role.");
   }
   function classAccess(user: User, classLevel: string) {
     if (!user.classes.includes(classLevel)) throw new InputError(403, "This class is outside your assigned classes.");
+  }
+  function teachingScope(user:User,data:Record<string,unknown>): Scope {
+    const classLevel=field(data,"classLevel","Class",20), subject=field(data,"subject","Subject",30);
+    classAccess(user,classLevel);
+    if (!subjects.includes(subject)) throw new InputError(400,"Choose a valid subject.");
+    const from=teachingDate(data,"from"),to=teachingDate(data,"to");
+    if (to<from||Date.parse(to)-Date.parse(from)>366*86_400_000) throw new InputError(400,"Choose an evaluation period of at most one year.");
+    return {classLevel,subject,from,to};
   }
   function providerBudget(user: User) {
     if (!limit(`provider:${user.id}`, 18, 60_000) || !limit("provider-global", 34, 60_000) ||
@@ -259,11 +282,172 @@ export function createApp(filename: string, { demo = false, readOnly = false, se
         throw new InputError(429, "Too many workspace requests. Try again in a minute.");
       }
       if (readOnly && method !== "GET" && !(method === "POST" &&
-          (["/api/explore", "/api/insights"].includes(path) || /^\/api\/lessons\/[a-z0-9-]{1,60}\/questions$/.test(path)))) {
+          (["/api/explore", "/api/insights", "/api/teaching/query"].includes(path) || /^\/api\/lessons\/[a-z0-9-]{1,60}\/questions$/.test(path)))) {
         throw new InputError(403, "This read-only preview uses sample data. Changes and recordings are disabled.");
       }
       if (method === "GET" && path === "/api/status") {
         return json(response, 200, { mode: gemini && stt && tts ? "live" : gemini || stt ? "partial" : "demo", readOnly, gemini, stt, tts, classes: user.classes, subjects });
+      }
+      if (path.startsWith("/api/teaching/")) {
+        role(user,"teacher","officer");
+        if (path==="/api/teaching/dashboard"&&method==="GET") {
+          const data=Object.fromEntries(new URL(request.url??"/", "http://localhost").searchParams);
+          return json(response,200,intelligence.dashboard(user,teachingScope(user,data)));
+        }
+        if (path==="/api/teaching/policy"&&method==="PUT") {
+          role(user,"officer");
+          const {enabled,target,weights}=await fields(request);
+          if (typeof enabled!=="boolean"||typeof target!=="number"||!Number.isFinite(target)||target<1||target>100||!weights||typeof weights!=="object") {
+            throw new InputError(400,"Set a target from 1 to 100 and supply weights for all six factors.");
+          }
+          const configured={} as Record<Factor,number>;
+          const preview={} as Record<Factor,number>;
+          for (const factor of Object.keys(defaultWeights) as Factor[]) {
+            const value=(weights as Record<string,unknown>)[factor];
+            if (typeof value!=="number") throw new InputError(400,"Each factor needs a numeric weight.");
+            configured[factor]=value;preview[factor]=10;
+          }
+          if (weightedScore(preview,configured)===null||configured.language===100) throw new InputError(400,"Weights must total 100% and leave weight for non-language factors.");
+          intelligence.setPolicy(user,{enabled,target,weights:configured});return json(response,200,{ok:true});
+        }
+        if (path==="/api/teaching/plan"&&method==="PUT") {
+          const data=await fields(request);
+          const scope=teachingScope(user,data);
+          const terms=[...new Set(field(data,"terms","Evidence cues",350).split(",").map(value=>value.trim().toLowerCase()).filter(Boolean))];
+          if (!terms.length||terms.length>8||terms.some(term=>term.length<2||!/\p{L}/u.test(term))) throw new InputError(400,"Enter one to eight distinct evidence cues containing letters.");
+          intelligence.savePlan(user,scope,{chapter:field(data,"chapter","Chapter",100),topic:field(data,"topic","Topic",100),
+            concept:field(data,"concept","Concept",100),scheduled:teachingDate(data,"scheduled"),terms,followup:field(data,"followup","Follow-up note",300,true)});
+          return json(response,200,{ok:true});
+        }
+        if (path==="/api/teaching/review"&&method==="POST") {
+          const data=await fields(request);
+          const scope=teachingScope(user,data);
+          const teacher=field(data,"teacher","Teacher",60), action=data.action;
+          if (action==="Reviewed") role(user,"officer");
+          else if (action==="Context added"||action==="Review requested") role(user,"teacher");
+          else throw new InputError(400,"Choose a valid review action.");
+          const target=intelligence.dashboard(user,scope).reports.find(report=>report.id===teacher);
+          if (!target) throw new InputError(404,"Report not found.");
+          const detail=action==="Reviewed" ? target.basis : field(data,"note","Review note",1000);
+          if (action==="Reviewed"&&(data.basis!==target.basis||data.confirmed!==true)) throw new InputError(409,"Refresh the report and confirm that you inspected its current evidence.");
+          intelligence.reportAction(user,target.key,action,detail);
+          return json(response,200,{ok:true});
+        }
+        if (path==="/api/teaching/query"&&method==="POST") {
+          role(user,"officer");
+          const data=await fields(request);
+          const query=field(data,"query","Teaching question",350).toLowerCase();
+          const board=intelligence.dashboard(user,teachingScope(user,data));
+          const named=board.reports.find(item=>query.includes(item.name.toLowerCase().replace(" (fictional)","")));
+          const reports=named?[named]:board.reports;
+          if (board.truncated) return json(response,200,{answer:"Narrow the period before drawing conclusions. This selection has too many records.",evidence:[]});
+          if (/english|language target/.test(query)) {
+            const eligible=reports.filter(item=>item.applicable.english!==null&&item.applicableClips>=2);
+            const met=eligible.filter(item=>item.applicable.english!>=board.policy.target);
+            return json(response,200,{answer:!board.policy.enabled?"The school English target is disabled.":!eligible.length?"Insufficient reviewed language evidence for this scope.":
+              `${met.length} of ${eligible.length} teachers with qualifying reviewed clips meet the ${board.policy.target}% proposed school target.`,
+              evidence:board.policy.enabled?eligible.map(item=>`${item.name} · ${met.includes(item)?"Meets proposed target":"Below proposed target; review context"} · ${item.applicable.english}% across ${item.applicable.teacher}s of classified teacher speech · ${item.applicable.confidence}`):[]});
+          }
+          if (/syllabus|curricul|not evidenced|gap/.test(query)) {
+            const evidence=reports.flatMap(item=>item.coverage.filter(concept=>concept.status!=="Fully evidenced")
+              .map(concept=>`${item.name} · ${concept.concept} · ${concept.status}${concept.evidence[0]?` · “${concept.evidence[0].quote}”`:""}`)).slice(0,12);
+            return json(response,200,{answer:evidence.length?"These scheduled concepts have incomplete transcript evidence.":"No curriculum gaps can be identified from the available scoped plan and transcripts.",evidence});
+          }
+          if (/support|concern/.test(query)) {
+            const evidence=board.notifications.filter(item=>/support|follow-up/i.test(item.category)&&(!named||item.teacher===named.name))
+              .slice(0,12).map(item=>`${item.teacher} · ${item.category} · ${item.reason}`);
+            return json(response,200,{answer:evidence.length?"The notification centre has provisional support observations for this scope.":"Insufficient repeated evidence to suggest academic support.",evidence});
+          }
+          const factor=/example|practical/.test(query)?"examples":/clar|explain/.test(query)?"clarity":null;
+          const evidence=reports.flatMap(item=>{
+            const matching=item.lessons.flatMap(lesson=>lesson.marked.filter(mark=>!factor||mark.factor===factor&&mark.result==="met")
+              .slice(0,1).map(mark=>`${item.name} · ${lesson.title} · “${mark.quote}”`));
+            return factor&&matching.length<2?[]:matching;
+          }).slice(0,12);
+          const rated=reports.filter(item=>item.overall!==null).map(item=>`${item.name} ${item.overall}/10 (${item.analysed} fully analysed lessons)`);
+          return json(response,200,{answer:evidence.length?`Provisional observations from stored rubric evidence.${rated.length&&!factor?` ${rated.join("; ")}.`:""}`:
+            "Insufficient rubric evidence for this question. Select a class, subject and period with reviewed material.",evidence});
+        }
+        const alert=path.match(/^\/api\/teaching\/notifications\/([a-f0-9]{64})$/);
+        if (alert&&method==="PUT") {
+          role(user,"officer");
+          const data=await fields(request);
+          const status=field(data,"status","Notification status",25);
+          if (!["Acknowledged","Dismissed","Investigating","Resolved"].includes(status)) throw new InputError(400,"Choose a valid notification status.");
+          if (!intelligence.notificationAction(user,alert[1],status)) throw new InputError(404,"Notification not found.");
+          return json(response,200,{ok:true});
+        }
+        const lessonRoute=path.match(/^\/api\/teaching\/lessons\/([a-z0-9-]{1,60})(?:\/(audio|confirm-audio|correction|analyse))?$/);
+        if (!lessonRoute) throw new InputError(404,"Teaching action not found.");
+        const [,id,action]=lessonRoute;
+        const lesson=intelligence.lessonFor(user,id);
+        if (!lesson) throw new InputError(404,"Published lesson not found in this scope.");
+        if (method==="GET"&&!action) return json(response,200,{...intelligence.source(lesson),original:lesson.transcript,
+          audio:intelligence.recording(id),marks:intelligence.marks(lesson)??[],audit:intelligence.lessonAudit(user,id)});
+        if (method==="GET"&&action==="audio") {
+          const wav=intelligence.audio(id);
+          if (!wav) throw new InputError(404,"Consented recording is unavailable.");
+          return sendAudio(request,response,wav);
+        }
+        if (method==="PUT"&&action==="correction") {
+          role(user,"teacher");
+          const data=await fields(request);
+          if (data.version!==intelligence.source(lesson).version) throw new InputError(409,"Reload the evidence before saving a correction.");
+          intelligence.correct(user,lesson,field(data,"transcript","Corrected report transcript",12000));
+          return json(response,200,{ok:true});
+        }
+        if (method==="POST"&&action==="audio") {
+          role(user,"teacher");
+          if (!limit(`teaching-audio:${user.id}`,8,60_000)) throw new InputError(429,"Wait before attaching another recording.");
+          const type=request.headers["content-type"]??"";
+          if (!type.startsWith("multipart/form-data;")) throw new InputError(415,"Attach a consented original WAV and time intervals.");
+          const payload=await body(request,audioLimit+32_768);
+          const form=await new Response(new Uint8Array(payload),{headers:{"Content-Type":type}}).formData().catch(()=>null);
+          const clip=form?.get("audio");
+          if (!(clip instanceof File)||form?.get("consent")!=="yes") throw new InputError(400,"Confirm consent and attach the original WAV.");
+          const recording=validateAudio(Buffer.from(await clip.arrayBuffer()),clip.type);
+          if (recording.mime!=="audio/wav") throw new InputError(415,"Attach a WAV so CLEARN can validate the time intervals.");
+          const duration=wavSeconds(recording.bytes);
+          let annotations:unknown;
+          try { annotations=JSON.parse(String(form?.get("spans"))); } catch {}
+          const spans=validateSpans(annotations,duration);
+          if (!spans) throw new InputError(400,"Intervals must be valid, non-overlapping and within the recording duration.");
+          intelligence.saveAudio(user,id,recording.bytes,duration,spans);
+          return json(response,201,{duration});
+        }
+        if (method==="POST"&&action==="confirm-audio") {
+          role(user,"officer");
+          const data=await fields(request);
+          if (data.confirmed!==true) throw new InputError(400,"Confirm you listened to the recording and checked its intervals.");
+          if (!intelligence.confirmAudio(user,id,field(data,"version","Recording version",64),field(data,"exception","Educational exception",400,true))) {
+            throw new InputError(409,"Recording changed or is unavailable. Refresh before reviewing.");
+          }
+          return json(response,200,{ok:true});
+        }
+        if (method==="POST"&&action==="analyse") {
+          const cached=intelligence.marks(lesson);
+          if (cached?.length) return json(response,200,{count:cached.length,cached:true});
+          need(gemini,"Transcript rubric suggestions");
+          const evidence=intelligence.source(lesson);
+          const key=`${id}:${evidence.version}`;
+          let job=teachingJobs.get(key);
+          if (!job) {
+            providerBudget(user);
+            const requestMarks=()=>suggestMarks(evidence.transcript,lesson.classLevel);
+            job=requestMarks().catch(error=>{
+              if (!(error instanceof SmokeError)||!error.message.match(/HTTP (502|503|504)\b/)) throw error;
+              providerBudget(user);return requestMarks();
+            }).then(result=>{
+              if (!result.length) throw new SmokeError("No evidence-backed rubric observations were returned.");
+              if (intelligence.source(lesson).version!==evidence.version) throw new InputError(409,"The transcript changed during analysis. Try again.");
+              intelligence.saveMarks(user,lesson,evidence.version,result);
+            }).finally(()=>{teachingJobs.delete(key);});
+            teachingJobs.set(key,job);
+          }
+          await job;
+          return json(response,200,{count:intelligence.marks(lesson)?.length??0,cached:false});
+        }
+        throw new InputError(404,"Teaching action not found.");
       }
       if (method === "GET" && path === "/api/progress") {
         role(user, "student");
@@ -742,7 +926,7 @@ export function createApp(filename: string, { demo = false, readOnly = false, se
       return json(response, 500, { error: "Something went wrong. Try again or restart the local server." });
     }
   });
-  server.on("close", store.close);
+  server.on("close", () => { sampleTeaching?.close(); store.close(); });
   return server;
 }
 

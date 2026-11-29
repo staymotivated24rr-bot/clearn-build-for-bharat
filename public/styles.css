@@ -613,6 +613,13 @@ video {
 .concepts { display: flex; flex-wrap: wrap; gap: 6px; margin-block: 9px; }
 .concepts .tag { background: var(--purple-tint); color: var(--purple-icon); }
 .family-contact { margin-bottom: 18px; }
+[data-ti-form] label:has(input[type="checkbox"]) { display: flex; gap: 10px; min-height: var(--target-size); align-items: center; }
+[data-ti-form] input[type="checkbox"] { width: 20px; min-height: 20px; height: 20px; flex-shrink: 0; accent-color: var(--green); }
+[data-ti-lesson] blockquote, [data-ti-report] blockquote { overflow-wrap: anywhere; border-left: 3px solid var(--purple-light); margin-inline: 0; padding-inline-start: 12px; }
+.teaching-comparison { width: 100%; table-layout: fixed; border-collapse: collapse; margin-top: 12px; }
+.teaching-comparison caption { text-align: left; color: var(--muted); padding-block: 8px; }
+.teaching-comparison th, .teaching-comparison td { text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); padding: 9px 6px; overflow-wrap: anywhere; }
+.teaching-comparison small { display: block; color: var(--muted); }
 .message-language { align-items: end; }
 .message-language .field { flex: 1 1 155px; }
 .translated-message {

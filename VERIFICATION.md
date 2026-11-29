@@ -1,5 +1,30 @@
 # CLEARN verification
 
+## Local Teaching Intelligence candidate · 30 November 2026, IST
+
+`clearn-teaching-intelligence` starts at the multilingual checkpoint `5f0651c`. The public recovery checkpoint is `281a947`. The configured local app runs on `127.0.0.1:3000`. The key-free fictional Teaching Intelligence demo runs on `127.0.0.1:3001` in read-only mode.
+
+| Check | Result | Evidence |
+| --- | --- | --- |
+| Automated suite | **PASS** | `npm run check` and `npm test` passed. All 9 baseline tests and 3 Teaching Intelligence tests ran successfully, with 0 failures and 0 skips. |
+| Language measurement and policy | **PASS · reviewed/synthetic inputs** | Tests excluded student audio and noise, counted uncertainty separately, checked an exact English duration share, withheld low-coverage results, validated the default 60% policy and configurable weights, and applied a reviewed educational exception. The audio API required consent, validated durations and rejected a stale review version. |
+| Curriculum and rubric evidence | **PASS** | Tests scoped concepts to scheduled dates, matched exact excerpts, distinguished full and partial cue matches and rejected an invented quote. Controlled Gemini tests exercised qualitative suggestions, a bounded retry, the evidence cache, and invalidation after a teacher correction. The weighted calculation and missing-evidence rule were asserted independently. |
+| Teacher reports and human review | **PASS** | HTTP tests exercised teacher-only context and review requests, officer verification, stale evidence invalidation, and role, class and school restrictions. A reported correction preserved the original published lesson. Policy and reviewed audio metadata survived SQLite reopen. |
+| Rankings and notifications | **PASS · fictional comparison evidence** | The key-free fixture calculated two eligible provisional rankings and an unranked teacher. It generated repeated support and recognition, kept notification IDs stable across reloads, and persisted an officer's investigation status. |
+| Officer questions and premium UI | **PASS · controlled voice** | Chrome exercised all four sign-ins, the teacher's individual view, officer reports, comparisons by factor, notifications, exact evidence panels, and no horizontal overflow at 320, 390 and 1440 px. A synthetic microphone query passed through controlled Cartesia and the scoped record-based reply. |
+| Classroom voice regression | **PASS · controlled providers** | Chrome recorded, transcribed and published a lesson, marked attendance, opened student catch-up, preserved verbatim citations and played response audio. It exercised conceptual assessment feedback, parent reply, the officer evidence query and the saved 76-second narrated browser lesson, including retries and persistence after restart. |
+| Multilingual regression | **PASS · controlled providers** | Chrome repeated Telugu ↔ English and Hindi ↔ English messaging, a mixed-language reviewed transcript, saved language preferences and both kinds of playback. |
+| SQLite upgrade and backup | **PASS** | The consistent pre-change backup passed SQLite integrity checks. Upgrading a disposable copy preserved all row values across 23 existing tables and added 7 Teaching Intelligence tables. |
+| Clean Docker and read-only preview | **PASS** | A 52-file Git archive built with no environment file, credentials, local database or existing volume. All four roles, publication, attendance, catch-up, bundled media and persistence passed. The separate read-only preview exercised Teaching Intelligence and logged zero provider calls with synthetic settings present. |
+| Secret audit | **PASS · scoped** | The staged tree, local Git objects, Docker context, selected browser responses and container environment, image history and logs were checked. No configured credential, matching local session data or private database file was detected. |
+| Live mixed-language classroom recognition and model quality | **UNVERIFIED** | Automatic classification, quality of live rubric suggestions, pronunciation, and agreement between human reviewers require separate, consented evaluation. Read-only examples use labelled synthetic intervals and stored fictional evidence. |
+
+The audit counted **4,062 nonblank, non-comment lines** (4,207 physical lines) in 24 runtime TypeScript and JavaScript files. This excludes CSS, documentation, tests, generated assets and dependencies. No new production dependency was added. The local workflow uses consented WAV clips of up to two minutes, compares dated curriculum cues, and keeps all report ratings provisional. Notifications are calculated when the scoped officer board loads.
+
+**Modified files.** `src/server.ts`, `src/teaching.ts`, `src/teaching-rubric.ts`, `src/teaching-demo.ts`, `public/app.js`, `public/teaching-view.js`, `public/styles.css`, `test/teaching.test.ts`, `package.json`, `README.md`, `VERIFICATION.md`, and `HACKATHON_READINESS.md`.
+
+Follow [the Teaching Intelligence walkthrough](README.md#teaching-intelligence) for manual checks with consented fictional recordings. Compare labels against the WAV with an independent bilingual reviewer before interpreting a classroom language share. Inspect qualitative quotes in their original contexts and verify any educational exception before recording human review.
+
 ## Local multilingual development candidate · 30 November 2026, IST
 
 The `clearn-multilingual` branch starts from the public redesign at `281a947`. Multilingual support is scoped to parent–teacher voice conversations. The working database backup passed SQLite's integrity check. On a disposable copy, the app created three messaging tables. All row values in the 20 existing tables matched the backup. Existing English messages and recordings use their original table structure.

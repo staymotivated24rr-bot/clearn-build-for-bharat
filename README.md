@@ -10,12 +10,12 @@ When a learner misses class or needs to hear an explanation again, a worksheet c
 
 | Role | What they can do |
 | --- | --- |
-| Teacher | Record a lesson, review the transcript, publish it to a class, record attendance, approve learning resources, and reply to families. |
+| Teacher | Record and publish lessons, manage attendance, reply to families, and inspect private teaching evidence. |
 | Student | Recover a missed class, search by voice or text, ask for a transcript-grounded explanation, and submit a spoken or typed conceptual answer for formative feedback. |
 | Parent | See the linked child's missed lessons and formative feedback, and exchange voice messages with the teacher. |
-| Education officer | Review school-level catch-up needs, curriculum evidence, and aggregate learning indicators with source passages. |
+| Education officer | Review school-level catch-up needs, curriculum evidence, and provisional Teaching Intelligence reports and notifications. |
 
-Parent–teacher conversations support English, Telugu and Hindi recording, translation and playback when the corresponding providers are configured. Classroom transcription, tutoring and officer queries use the existing English workflow. School insights match transcript excerpts to planned curriculum terms. Teacher scoring, rankings and automated English-usage measurement are outside CLEARN's current scope. AI feedback on student answers is provisional and should be reviewed by a teacher before consequential use.
+Parent–teacher conversations support English, Telugu and Hindi recording, translation and playback when the corresponding providers are configured. The existing classroom transcription, tutoring and voice-query routes use English. Teaching Intelligence adds private, provisional reports with evidence and human review. AI feedback on student answers is formative.
 
 ## Start the judge demo
 
@@ -123,6 +123,24 @@ npm start
 Open [http://localhost:3001](http://localhost:3001). The server uses a fresh in-memory set of fictional samples and a separate session cookie per browser context. Sessions expire within one hour and disappear on restart. Browse roles, play the sample videos and run text searches. Questions stay on the current page. Provider calls, recordings, uploads and classroom changes are disabled by the server. Use separate browser profiles when viewing both ports concurrently because localhost cookies are shared across ports.
 
 The write-enabled local demo uses one school across all four accounts. A public write-enabled deployment would require full visitor workspace isolation and separate operational controls. The read-only preview is verified on loopback.
+
+## Teaching Intelligence
+
+In the **read-only preview**, sign in as **Education Officer → Teaching Intelligence**. Choose **Class 6 → Mathematics**, retain the default dates, and inspect a teacher report, language distribution, scheduled curriculum, private comparisons and notifications. The view uses a separate in-memory database of fictional lessons and stored attempts. Language intervals and rubric inputs are synthetic. CLEARN calculates the resulting ratings, gaps and notifications. In the teacher role, **My Teaching Insights** displays only that teacher's report.
+
+In the write-enabled app, use fictional classroom materials and follow this review flow.
+
+1. In **Scheduled Curriculum**, save concepts with a chapter, topic, expected date and evidence cues. Reuse the same chapter, topic and concept to update an entry. Scope the report to the relevant class, subject and period. Exact excerpts show the cue matches. No evidence can mean the transcript is incomplete.
+2. Publish a fictional lesson. In **My Teaching Insights → Inspect lesson evidence**, attach a consented original WAV of up to two minutes. Enter non-overlapping `start,end,label` intervals such as `0,30,en`. Use `te`, `hi`, `other`, `student`, `noise`, or `uncertain` as needed. An officer listens to the WAV and confirms the intervals. The language report calculates shares from those reviewed clips.
+3. With Gemini configured, select **Suggest rubric observations**. CLEARN accepts only known rubric checks with exact quotes from the current transcript. Review the quoted context and the AI's suggested interpretation. Teachers can correct the report transcript, add context, or ask for a human review. Report corrections keep the student-facing publication intact and invalidate older rubric evidence.
+4. As **Education Officer**, configure the proposed school policy and factor weights. Enter an educational exception when confirming a recording to omit it from the English target calculation. Review repeated support or recognition notifications, then acknowledge, investigate, dismiss or resolve them. Record a human review against the current report. Changes to evidence or policy invalidate that review.
+5. Enter an academic question or use the officer's microphone with Cartesia configured. The assistant searches the authorised reports for the currently selected class, subject and period. Try “Which teachers meet our English usage target?” or “Which planned curriculum concepts are not evidenced?”
+
+**How the ratings work.** The default weights are conceptual clarity 25%, syllabus coverage 25%, English usage 15%, real-world examples 15%, student understanding 15%, and lesson structure 5%. Qualitative ratings use supported checks divided by evidenced checks, on a 0–10 scale. CLEARN needs observations for at least half the checks on each of at least two lessons. Curriculum rating uses full cue matches and half credit for partial matches against scheduled concepts when there is positive evidence. The English factor compares classified English duration with the configured target across at least two qualifying non-exempt recordings. Student understanding uses the latest rated response per learner, lesson and question, with at least five learners across two lessons. Attendance and participation affect interpretation. A weighted overall rating requires evidence for the essential factors and the enabled weights. A private comparison requires at least five fully analysed lessons and sufficiently similar lesson and learner sample sizes.
+
+**How language percentages work.** The numerator is classified teacher speech in the chosen language. The denominator is classified teacher speech across all languages. The report lists student speech, silence and noise separately from uncertain or unlabelled time. It shows a percentage only with at least 15 seconds of classified teacher speech and at least 80% coverage of potentially relevant audio. The English target defaults to 60% as a proposed school policy. The demo uses synthetic timestamps. Automatic mixed-language measurement, live classroom classification accuracy and inter-reviewer reliability are unverified. [Cartesia batch transcription](https://docs.cartesia.ai/api-reference/stt/transcribe) · [Gemini audio](https://ai.google.dev/gemini-api/docs/audio)
+
+**How the pieces fit together.** The browser sends a consented recording, correction or selected report filters to the server. The server checks who is signed in and what they can access, then reads scoped SQLite records. Gemini may suggest transcript observations. TypeScript validates the quotes and computes the report. The browser simply displays the result and linked evidence. Ratings stay provisional and never trigger employment, pay, promotion or disciplinary actions.
 
 ## How it works
 
