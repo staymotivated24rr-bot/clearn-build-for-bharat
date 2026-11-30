@@ -495,6 +495,9 @@ textarea { resize: vertical; }
 .reply .tag[data-level="Partially demonstrated"] { border-color: var(--purple-light); color: var(--purple-icon); }
 .reply .tag[data-level="Not yet demonstrated"] { border-color: var(--gold); color: var(--amber); }
 .reply .tag[data-level="Insufficient evidence"] { color: var(--blue); }
+.tag[data-attendance-status="present"] { border-color: var(--green-border); color: var(--green-text); }
+.tag[data-attendance-status="absent"] { border-color: var(--gold); color: var(--amber); }
+.tag[data-attendance-status="unknown"] { color: var(--muted); }
 .reply p, .reply blockquote { margin-block: 8px; }
 .reply blockquote, .evidence-list blockquote {
   margin-inline: 0;

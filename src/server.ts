@@ -20,7 +20,8 @@ import { curriculum, objectivesFor } from "./ncert-curriculum.ts";
 import { ncertClass, ncertStore } from "./ncert.ts";
 import { seedNcertDemo } from "./ncert-demo.ts";
 import { canEstimateLanguage, classifyTranscript } from "./ncert-language.ts";
-import { suggestLessonObservations, validWeights } from "./ncert-rubric.ts";
+import { lessonEvidence, suggestLessonObservations, validWeights } from "./ncert-rubric.ts";
+import { previewConversations, seedClassroomPreview } from "./preview-classroom.ts";
 
 class InputError extends Error {
   status: number;
@@ -189,6 +190,8 @@ export function createApp(filename: string, { demo = false, readOnly = false, se
   const ncert = ncertStore(store.db,intelligence.policy,readOnly);
   if (readOnly) seedNcertDemo(ncert);
   const inbox = messaging(store.db);
+  if (readOnly) seedClassroomPreview(store.db);
+  const previewTopics = new Map(previewConversations.map(({id, topic}) => [id, topic]));
   const narrated = narratedLibrary(store.db);
   const narrationJobs = new Map<string,{ state:"running"|"done"|"failed"; detail:string; resource?:string; duration?:number }>();
   const assessmentJobs = new Map<string, Promise<Item[]>>();
@@ -445,7 +448,7 @@ export function createApp(filename: string, { demo = false, readOnly = false, se
           const estimate=gemini&&canEstimateLanguage(lesson.transcript)&&ncert.needsLanguageEstimate(lesson);
           if(assessed&&!estimate) return json(response,200,ncert.detail(lesson));
           if(!lesson.transcript) throw new InputError(400,"Save your reviewed original transcript before evaluating.");
-          const enough=(lesson.transcript.match(/\p{L}/gu)?.length??0)>=90;
+          const enough=(lesson.transcript.match(/\p{L}/gu)?.length??0)>=lessonEvidence.minimumTranscriptLetters;
           if(!enough&&!assessed) {
             ncert.storeObservations(user,lesson,{},"Insufficient transcript");
             if(!estimate) return json(response,200,ncert.detail(lesson));
@@ -876,7 +879,10 @@ export function createApp(filename: string, { demo = false, readOnly = false, se
       }
       if (path==="/api/conversations" && (method==="GET" || method==="POST")) {
         role(user,"parent","teacher");
-        if(method==="GET")return json(response,200,inbox.list(user));
+        if(method==="GET") {
+          const threads=inbox.list(user);
+          return json(response,200,readOnly?threads.map(thread=>({...thread,topic:previewTopics.get(String(thread.id))})):threads);
+        }
         role(user,"parent");
         const data=await fields(request);
         const id=inbox.start(user,field(data,"student","Linked child",40),field(data,"teacher","Assigned teacher",40));
@@ -889,7 +895,10 @@ export function createApp(filename: string, { demo = false, readOnly = false, se
         const [,id,action]=conversationRoute;
         const thread=inbox.get(user,id);
         if(!thread)throw new InputError(404,"Conversation not found.");
-        if(method==="GET"&&!action)return json(response,200,inbox.thread(user,id));
+        if(method==="GET"&&!action) {
+          const messages=inbox.thread(user,id);
+          return json(response,200,readOnly?{...messages,topic:previewTopics.get(id)}:messages);
+        }
         if(method==="POST"&&action==="resolve"){
           role(user,"teacher");inbox.resolve(user,id);return json(response,200,{ok:true});
         }

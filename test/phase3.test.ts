@@ -11,6 +11,8 @@ import { feedbackTheme, insights } from "../src/insights.ts";
 import { assessments, validateItems } from "../src/assessment.ts";
 import { access } from "../src/access.ts";
 import { classroom } from "../src/classroom.ts";
+import { messaging } from "../src/messages.ts";
+import { previewConversations, seedClassroomPreview } from "../src/preview-classroom.ts";
 import { openStore } from "../src/db.ts";
 import { request, SmokeError } from "../src/http.ts";
 
@@ -242,7 +244,10 @@ test("multilingual conversation stores reviewed originals, preferences and optio
     assert.equal((await viewer.call(`${path}/transcribe/te`,"POST",wav,{"Content-Type":"audio/wav"})).status,403);
     assert.equal((await viewer.call(`${english}/translations/te`,`POST`)).status,403);
     assert.equal((await viewer.call(`${english}/translations/te/audio`,`POST`)).status,403);
-    assert.deepEqual(await (await viewer.call("/api/conversations")).json(),[]);
+    const sampleThreads=await (await viewer.call("/api/conversations")).json();
+    assert.deepEqual(sampleThreads.map((item:{id:string})=>item.id).sort(),previewConversations.map(item=>item.id).sort());
+    assert.equal((await viewer.call(path)).status,404);
+    assert.equal((await viewer.call(`${english}/audio`)).status,404);
     assert.equal(calls.length,count);
   } finally { await server.close(); await rm(temp,{recursive:true,force:true}); }
 });
@@ -474,4 +479,125 @@ test("public preview serves all four roles and blocks provider calls and classro
     assert.equal((await reply.json()).source,"retrieval");
     assert.equal(providerCalls,0);
   } finally {await server.close();}
+});
+
+test("public family fixtures deliver reviewed translations and protected original and translated WAVs without providers",async t=>{
+  let attempted=0;
+  t.mock.method(globalThis,"fetch",async()=>{attempted++;throw new Error("Unexpected outbound call in preview");});
+  const server=await run(createApp(":memory:",{readOnly:true,publicHost:previewHost}));
+  const visitor=()=>authorityClient(server.base,{host:previewHost,origin:previewOrigin});
+  const parent=visitor(),teacher=visitor(),student=visitor(),officer=visitor();
+  try {
+    for(const [client,id] of [[parent,"PAR1001"],[teacher,"TCH1001"],[student,"STU1001"],[officer,"EDO1001"]] as const) {
+      assert.equal((await client.login(id)).status,200);
+    }
+    const threads=await (await parent.call("/api/conversations")).json();
+    assert.equal(threads.length,3);
+    assert.deepEqual(threads,await (await teacher.call("/api/conversations")).json());
+    assert.deepEqual(threads.map((thread:{id:string})=>thread.id).sort(),previewConversations.map(thread=>thread.id).sort());
+    const formats=new Set<string>();
+    for(const fixture of previewConversations) {
+      const path=`/api/conversations/${fixture.id}`;
+      const thread=await (await parent.call(path)).json();
+      assert.equal(thread.topic,fixture.topic);
+      assert.deepEqual(thread,await (await teacher.call(path)).json());
+      assert.equal(thread.messages.length,2);
+      for(const [index,part] of (["question","reply"] as const).entries()) {
+        const message=thread.messages[index];
+        const {original,translation}=fixture[part];
+        assert.equal(message.role,index===0?"parent":"teacher");
+        assert.deepEqual([message.language,message.transcript,message.translations],[original.language,original.text,[translation.language]]);
+        formats.add(message.language);
+        const source=`/api/messages/${message.id}`;
+        const reviewed=`${source}/translations/${translation.language}`;
+        const expected={text:translation.text,hasAudio:true};
+        assert.deepEqual(await (await parent.call(reviewed)).json(),expected);
+        assert.deepEqual(await (await teacher.call(reviewed)).json(),expected);
+        for(const [client,url] of [[parent,`${source}/audio`],[teacher,`${reviewed}/audio`]] as const) {
+          const audio=await client.call(url,"GET",undefined,{Range:"bytes=0-127"});
+          assert.equal(audio.status,206);
+          assert.equal(audio.headers.get("content-type"),"audio/wav");
+          assert.equal(audio.headers.get("cache-control"),"private, no-store");
+          const bytes=Buffer.from(await audio.arrayBuffer());
+          assert.equal(bytes.subarray(0,4).toString(),"RIFF");
+          assert.equal(bytes.subarray(8,12).toString(),"WAVE");
+          assert.equal((await visitor().call(url)).status,401);
+          assert.equal((await student.call(url)).status,403);
+          assert.equal((await officer.call(url)).status,403);
+        }
+        assert.equal((await parent.call(reviewed,"POST")).status,403);
+        assert.equal((await parent.call(`${reviewed}/audio`,"POST")).status,403);
+      }
+      assert.equal((await parent.call(`${path}/messages`,"POST",{})).status,403);
+      assert.equal((await teacher.call(`${path}/transcribe/en`,"POST",{})).status,403);
+      assert.equal((await teacher.call(`${path}/resolve`,"POST",{})).status,403);
+    }
+    assert.deepEqual([...formats].sort(),["en","hi","te"]);
+    assert.equal(attempted,0);
+  } finally {await server.close();}
+
+  const isolated=openStore(":memory:");
+  try {
+    classroom(isolated.db);
+    const inbox=messaging(isolated.db);
+    seedClassroomPreview(isolated.db);
+    for(const role of ["parent","teacher"] as const) {
+      const outsider={id:"UNRELATED",name:"Fictional outsider",role,school:"clearn-demo",classes:["Class 6"]};
+      assert.deepEqual(inbox.list(outsider),[]);
+      assert.equal(inbox.thread(outsider,"demo-family-missed"),undefined);
+      assert.equal(inbox.message(outsider,"demo-family-missed-question"),undefined);
+      assert.equal(inbox.audio(outsider,"demo-family-missed-question"),undefined);
+    }
+  } finally {isolated.db.close();}
+});
+
+test("preview attendance switches rosters and drives missed lessons and school insights",async()=>{
+  const server=await run(createApp(":memory:",{readOnly:true}));
+  try {
+    const teacher=server.client(),student=server.client(),parent=server.client(),officer=server.client();
+    for(const [client,id] of [[teacher,"TCH1001"],[student,"STU1001"],[parent,"PAR1001"],[officer,"EDO1001"]] as const) {
+      assert.equal((await client.login(id)).status,200);
+    }
+    const lessons=await (await teacher.call("/api/attendance")).json();
+    assert.deepEqual(lessons.map((lesson:{id:string})=>lesson.id).sort(),["sample-fractions","sample-water"]);
+    const fractions=await (await teacher.call("/api/attendance/sample-fractions")).json();
+    const water=await (await teacher.call("/api/attendance/sample-water")).json();
+    assert.deepEqual(fractions.map(({name,status}:{name:string;status:string})=>[name,status]),[["Asha","absent"],["Diya","present"],["Neel","present"]]);
+    assert.deepEqual(water.map(({name,status}:{name:string;status:string})=>[name,status]),[["Dev","present"],["Rina","absent"],["Tara","unknown"]]);
+    const missed=await (await student.call("/api/missed")).json();
+    assert.deepEqual(missed.map((lesson:{id:string})=>lesson.id),["sample-fractions"]);
+    const [child]=await (await parent.call("/api/parent")).json();
+    assert.deepEqual(child.missed,missed);
+    const insights=await (await officer.call("/api/insights")).json();
+    assert.equal(insights.sampleAbsences,fractions.concat(water).filter((row:{sample:boolean;status:string})=>row.sample&&row.status==="absent").length);
+    assert.equal(insights.absences,2);
+    assert.equal((await student.call("/api/attendance/sample-water")).status,403);
+    assert.equal((await teacher.call("/api/attendance/sample-water","POST",{studentId:"PREVIEW-STU04",status:"present"})).status,403);
+  } finally {await server.close();}
+});
+
+test("officer rubric exposes the actual default and edited scoring configuration",async()=>{
+  const preview=await run(createApp(":memory:",{readOnly:true}));
+  try {
+    const officer=preview.client();
+    assert.equal((await officer.login("EDO1001")).status,200);
+    const board=await (await officer.call("/api/ncert/dashboard")).json();
+    assert.deepEqual(board.config,{weights:{coverage:30,clarity:30,language:15,examples:15,structure:10},academic:6,priority:4,coverage:60,repeated:5,recognition:9});
+    assert.deepEqual([board.languagePolicy.enabled,board.languagePolicy.target],[true,60]);
+    assert.deepEqual(board.lessonEvidence,{minimumTranscriptLetters:90,maximumUncertainObjectiveShare:0.2,minimumReviewedSeconds:15,minimumReviewedSpeechShare:0.8});
+    assert.equal((await officer.call("/api/ncert/policy","PUT",board.config)).status,403);
+  } finally {await preview.close();}
+  const local=await run(createApp(":memory:",{demo:true}));
+  try {
+    const officer=local.client(),parent=local.client(),teacher=local.client();
+    assert.equal((await officer.login("EDO1001")).status,200);
+    const adjusted={weights:{coverage:25,clarity:30,language:20,examples:15,structure:10},academic:7,priority:3,coverage:70,repeated:6,recognition:9};
+    assert.equal((await officer.call("/api/ncert/policy","PUT",adjusted)).status,200);
+    const board=await (await officer.call("/api/ncert/dashboard")).json();
+    assert.deepEqual(board.config,adjusted);
+    assert.equal((await parent.login("PAR1001")).status,200);
+    assert.deepEqual(await (await parent.call("/api/conversations")).json(),[]);
+    assert.equal((await teacher.login("TCH1001")).status,200);
+    assert.deepEqual(await (await teacher.call("/api/attendance/sample-water")).json(),[]);
+  } finally {await local.close();}
 });

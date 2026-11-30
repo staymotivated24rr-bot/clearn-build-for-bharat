@@ -6,13 +6,18 @@ const languages = { en: "English", te: "Telugu · తెలుగు", hi: "Hind
 const options = (preferred, exclude) => Object.entries(languages).filter(([code]) => code !== exclude)
   .map(([code, label]) => `<option value="${code}" ${code === preferred ? "selected" : ""}>${label}</option>`).join("");
 
-function messageMarkup(message, preferred, canTranslate, readOnly) {
+function messageMarkup(message, preferred, canTranslate, readOnly, reviewed = []) {
   const language = languages[message.language] || "Mixed languages";
+  const source = `/api/messages/${encodeURIComponent(message.id)}`;
   return `<article class="reply" data-message="${escape(message.id)}">
     <div class="row"><strong>${escape(message.sender)} · ${escape(message.role)}</strong><span class="tag">${language}</span></div>
     <p lang="${languages[message.language] ? message.language : ""}">${escape(message.transcript)}</p>
-    <small class="muted">Original recording</small>
-    <audio controls preload="none" src="/api/messages/${escape(message.id)}/audio" aria-label="${escape(message.sender)}’s original voice message"></audio>
+    <small class="muted">${readOnly ? `Prerecorded original-language sample · ${language}` : "Original recording"}</small>
+    <audio controls preload="none" src="${source}/audio" aria-label="${readOnly ? `Original-language sample audio · ${language}` : `${escape(message.sender)}’s original voice message`}"></audio>
+    ${reviewed.map(({code,text,hasAudio})=>`<div class="translated-message actions">
+      <strong>Reviewed sample translation · ${languages[code]}</strong><p lang="${code}">${escape(text)}</p>
+      ${hasAudio ? `<small class="muted">Prerecorded translated sample · ${languages[code]}</small>
+      <audio controls preload="none" src="${source}/translations/${code}/audio" aria-label="Translated sample audio · ${languages[code]}"></audio>` : ""}</div>`).join("")}
     ${!readOnly && (canTranslate || message.translations.length) ? `<div class="message-translation actions">
       <div class="row message-language"><label class="field">Translation language<select data-target>${options(preferred, message.language)}</select></label>
         <button type="button" class="btn" data-translate>Translate message</button></div>
@@ -107,9 +112,9 @@ export async function familyView(root,{signal,capabilities,icon,recorderMarkup},
     <details><summary>View conceptual assessment feedback</summary><p class="muted">Provisional learning indicators for discussion with the teacher.</p>${progressMarkup(child.attempts)}</details>
     </section>`;
   }).join("")}${!teacher&&!children.length?'<section class="card"><h2>Linked child</h2><p>No student is linked to this account.</p></section>':""}
-    <section class="card" data-conversation><h2>${teacher?"Parent voice inbox":"Teacher messages"}</h2><p class="muted">Choose a conversation to listen or reply.</p></section>
+    <section class="card" data-conversation><h2>${teacher?"Parent voice inbox":"Teacher messages"}</h2><p class="muted">${capabilities.readOnly?"Choose a conversation to read and listen.":"Choose a conversation to listen or reply."}</p></section>
     </div><aside class="card"><h2>Conversations</h2>
-      ${capabilities.readOnly ? '<p class="muted">Voice messages and translation are disabled in read-only preview.</p>' : `<form data-language-preference class="actions">
+      ${capabilities.readOnly ? '<p class="muted">Fictional demo conversations. Original-language and translated samples use prerecorded synthetic voices.</p>' : `<form data-language-preference class="actions">
         <label class="field">Preferred message language<select>${options(preferred)}</select></label>
         <button type="submit" class="btn actions">Save preference</button><p class="status" role="status" data-language-status></p>
       </form>`}
@@ -134,8 +139,8 @@ export async function familyView(root,{signal,capabilities,icon,recorderMarkup},
   let threadScope;
   signal.addEventListener("abort",()=>threadScope?.abort(),{once:true});
   function draw(rows){
-    threadList.innerHTML=rows.map(t=>`<button class="lesson-item" data-thread="${escape(t.id)}"><strong>${escape(teacher?t.parent:t.teacher)} · ${escape(t.child)}</strong>
-      <small>${t.count} messages${t.resolvedAt?" · Resolved":""}</small></button>`).join("")||'<p class="empty">No conversations yet.</p>';
+    threadList.innerHTML=rows.map(t=>`<button class="lesson-item" data-thread="${escape(t.id)}"><strong>${t.topic?escape(t.topic):`${escape(teacher?t.parent:t.teacher)} · ${escape(t.child)}`}</strong>
+      <small>${t.topic?`${escape(teacher?t.parent:t.teacher)} · ${escape(t.child)} · `:""}${t.count} messages${t.resolvedAt?" · Resolved":""}</small></button>`).join("")||'<p class="empty">No conversations yet.</p>';
   }
   draw(conversations);
   async function refresh(){draw(await api("/api/conversations",{signal}));}
@@ -146,12 +151,15 @@ export async function familyView(root,{signal,capabilities,icon,recorderMarkup},
     setStatus(status,"Loading conversation…");
     try {
       const thread=await api("/api/conversations/"+id,{signal:current});
+      const reviewed=capabilities.readOnly ? await Promise.all(thread.messages.map(message=>Promise.all(message.translations.map(async code=>({
+        code,...await api(`/api/messages/${encodeURIComponent(message.id)}/translations/${code}`,{signal:current}),
+      }))))) : [];
       if(current.aborted)return;
       setStatus(status);
-      messagesBox.innerHTML=`<h2>${escape(thread.child)}’s conversation</h2>
-        <p class="muted">${escape(thread.parent)} and ${escape(thread.teacher)}${thread.resolvedAt?" · Resolved":""}</p>
+      messagesBox.innerHTML=`<h2>${thread.topic?escape(thread.topic):`${escape(thread.child)}’s conversation`}</h2>
+        <p class="muted">${escape(thread.parent)} and ${escape(thread.teacher)}${thread.topic?` · ${escape(thread.child)} · Fictional demonstration`:""}${thread.resolvedAt?" · Resolved":""}</p>
         ${capabilities.gemini && thread.messages.length ? '<p class="record-note">Translation sends the reviewed text to Gemini. Generating translated audio sends that translation to Cartesia.</p>' : ""}
-        ${thread.messages.map(m=>messageMarkup(m,preferred,capabilities.gemini,capabilities.readOnly)).join("")||'<p class="empty">No voice messages yet.</p>'}
+        ${thread.messages.map((m,index)=>messageMarkup(m,preferred,capabilities.gemini,capabilities.readOnly,reviewed[index])).join("")||'<p class="empty">No voice messages yet.</p>'}
         ${thread.resolvedAt||capabilities.readOnly?"":`<label class="field actions">Recording language<select data-record-language>
           ${options(preferred)}<option value="mixed">Mixed languages · type transcript</option></select></label>
         <div class="actions">${recorderMarkup("45 seconds","Record a voice message")}</div>

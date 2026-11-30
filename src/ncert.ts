@@ -3,7 +3,7 @@ import type { DatabaseSync } from "node:sqlite";
 import type { User } from "./access.ts";
 import { curriculum, objectivesFor, importCurriculum } from "./ncert-curriculum.ts";
 import { estimateTranscriptLanguage, transcriptLanguageVersion } from "./ncert-language.ts";
-import { calculateLesson, evaluateLanguage, lessonRubricVersion, lessonValidationVersion, lessonWeights, scriptEstimate, validateLessonObservations, type Weights } from "./ncert-rubric.ts";
+import { calculateLesson, evaluateLanguage, lessonEvidence, lessonFactors, lessonRubricVersion, lessonValidationVersion, lessonWeights, scriptEstimate, validateLessonObservations, type Weights } from "./ncert-rubric.ts";
 import type { Span } from "./teaching-rubric.ts";
 
 export const ncertClass="Class 7", ncertSubject="Science";
@@ -198,7 +198,7 @@ export function ncertStore(db:DatabaseSync,schoolPolicy:(school:string)=>{enable
       const evidenced=new Set(matches.flatMap(item=>item.review?.coverage.filter(row=>row.status==="Fully evidenced").map(row=>row.id)??[]));
       return {chapter:chapter.number,scheduled:scheduled.size,evidenced:evidenced.size,lessons:matches.length};
     });
-    return {demo,config,languagePolicy:schoolPolicy(user.school),reports,alerts,chapterCoverage,truncated:rows.length>200,
+    return {demo,config,languagePolicy:schoolPolicy(user.school),lessonEvidence,lessonFactors,reports,alerts,chapterCoverage,truncated:rows.length>200,
       teachers:[...new Map(whole.map(item=>[item.teacher,item.name]))].map(([id,name])=>({id,name}))};
   }
   function storeObservations(user:User,lesson:Lesson,value:unknown,source:string) {

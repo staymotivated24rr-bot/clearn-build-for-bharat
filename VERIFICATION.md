@@ -1,5 +1,19 @@
 # CLEARN verification
 
+## Judge preview demonstration update · 30 November 2026, IST
+
+Recovery checkpoint `b7a4cae6ca638bb9e9e3c1a9923553584144161f` is preserved. Before screenshots reproduced the empty family inboxes, the empty water-cycle roster and the policy-only rubric card. The updated preview was tested behind a local HTTPS proxy that used the configured public hostname. Render was outside this verification. [Fictional judge walkthrough](README.md#judge-walkthrough-for-the-fictional-previews)
+
+| Check | Result | Evidence |
+| --- | --- | --- |
+| Type and regression checks | **PASS** | `npm run check` and `npm test`. **23 passed, 0 failed, 0 skipped**, including the 20 existing tests. The older isolation test now checks that the three fictional threads appear and that the local conversation and its audio still return 404. |
+| Family conversations and audio | **PASS** | The same three fictional threads, original transcripts and reviewed translations appeared in both accounts. Chrome decoded all 12 offline-generated WAVs and advanced their playheads. HTTP tests verified protected byte-range responses, rejection of unrelated participants, blocked sends and translation writes, and zero outbound provider calls. Native-speaker pronunciation quality was outside this test. |
+| Attendance | **PASS** | Chrome switched between fractions (2 present, 1 absent, 67% of 3 marked) and water cycle (1 present, 1 absent, 1 unmarked, 50% of 2 marked). Student and Parent showed the same missed fractions lesson, and School Insights showed two sample absences. Read-only attendance edits were blocked. |
+| Rubric and thresholds | **PASS** | The officer read the five weights, school English target and review thresholds in the preview. Tests checked both the defaults and a changed local configuration. The preview has no rubric edit control and rejects policy writes. The scoring rules are unchanged. |
+| Browser and HTTPS | **PASS** | All four roles signed in at 1440 px and 390 px with no horizontal overflow. The local TLS proxy observed the configured Host and matching HTTPS origin. Chrome stored host-only `Secure`, `HttpOnly`, and `SameSite=Strict` cookies. Screenshots were captured before and after. |
+| Clean Docker and local app | **PASS** | Key-free `docker compose up` ran from a fresh Git archive with no environment file or existing database. All four roles worked, sample media played and classroom data survived a restart in the disposable Compose volume. The separate Render-style preview had no mounted data and logged zero provider calls. The existing loopback app resumed with its API capabilities and the local preview stayed read-only. |
+| Release and secret audit | **PASS · scoped** | The 74 tracked files and local Git objects passed the credential, media metadata and private-path audit. The effective Docker context contained 59 runtime files, including exactly 12 family WAVs, and excluded all six restricted-path canaries. Configured key bytes were absent from sampled frontend responses, image files and history, runtime settings and logs. Audio was generated offline with eSpeak NG. No paid service was activated. |
+
 ## Public read-only hosting fix · 30 November 2026, IST
 
 The fix follows recovery checkpoint `1ebfc1d17b616f1bc980c3ff1ec0846e358c132e`. The checkout was tested against the Render-style setup in which an HTTPS proxy forwards HTTP to the app. The Render service itself was outside this verification. [Public hosting configuration and smoke test](README.md#public-read-only-hosting-on-render)

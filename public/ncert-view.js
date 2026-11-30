@@ -19,6 +19,27 @@ function objectiveList(chapter,selected=[],section="Multiple sections",editable=
     ${item.misconception?`<p class="muted">Misconception to check · ${escape(item.misconception)}</p>`:""}`);
 }
 
+function rubricSummary(board) {
+  const {config,languagePolicy,lessonFactors,lessonEvidence}=board;
+  const metrics=(label,rows)=>`<dl class="ncert-scores" aria-label="${label}">${rows.map(([name,value])=>`<div><dt>${escape(name)}</dt><dd>${escape(value)}</dd></div>`).join("")}</dl>`;
+  return `<h3>Scoring weights</h3>${metrics("Scoring weights",Object.entries(lessonFactors).map(([key,name])=>[name,percent(config.weights[key])]))}
+    <h3>Review thresholds</h3>${metrics("Review thresholds",[
+      ["Academic review below",score(config.academic)], ["Priority academic review below",score(config.priority)],
+      ["Minimum scheduled curriculum coverage",percent(config.coverage)],
+      ["School English language target",languagePolicy.enabled?percent(languagePolicy.target):"Disabled"],
+      ["Comparable lessons for repeat review",String(config.repeated)], ["Recognition at or above",score(config.recognition)],
+    ])}
+    <p class="muted">The English target is a configurable policy for this school only.</p>
+    <h3>How to read the ratings</h3><ul class="evidence-list">
+      <li><strong>Academic quality</strong> uses the four teaching factors and excludes language-policy scoring.</li>
+      <li><strong>Reviewed language-policy rating</strong> uses the share of eligible teacher speaking time from reviewed audio. Review requires at least ${lessonEvidence.minimumReviewedSeconds} seconds of classified speech and ${percent(100*lessonEvidence.minimumReviewedSpeechShare)} classified coverage. A result is withheld if uncertain speech could change the policy outcome.</li>
+      <li><strong>Estimated language distribution</strong> counts words in the original transcript. It may support a separately labelled estimated combined rating or request for verification.</li>
+      <li><strong>Combined rating</strong> applies all configured weights. The reviewed combined rating needs sufficient academic evidence and a reviewed language score when the English policy carries weight.</li>
+    </ul>
+    <p>Ratings may be withheld when a transcript has fewer than ${lessonEvidence.minimumTranscriptLetters} letters, its recording is unconfirmed or materially uncertain, or required academic evidence is missing. Coverage requires at least one applicable objective and at most ${percent(100*lessonEvidence.maximumUncertainObjectiveShare)} uncertain objectives.</p>
+    <p class="record-note">Ratings are provisional. Review the cited transcript, curriculum and any audio before drawing conclusions.</p>`;
+}
+
 function reportMarkup(report,chapter) {
   const {language,estimatedLanguage,rating,review}=report;
   const distribution=value=>`English ${percent(value.en)} · Telugu ${percent(value.te)} · Hindi ${percent(value.hi)} · Unknown ${percent(value.unknown)}`;
@@ -137,8 +158,8 @@ export async function ncertView(root,{account,signal,capabilities,icon,recorderM
         <details><summary>Supporting excerpts and references</summary>${evidence(item.evidence)}${list(item.refs,ref=>`${escape(ref.concept)} · ${refs(ref)}`)}</details>
         ${open(item.lesson)}${locked?"":`<form data-ncert-form="alert" data-alert="${item.id}" class="row actions"><label class="field">Notification status<select name="status">${["Acknowledged","Request evidence","Dismissed","Resolved"].map(value=>`<option ${value===item.status?"selected":""}>${value}</option>`).join("")}</select></label>
         <button class="btn" type="submit">Save notification status</button></form>`}`)}`;
-    $("[data-ncert-policy]",root).innerHTML=`<h2>Lesson Rubric and Thresholds</h2><p>School English policy ${board.languagePolicy.enabled?`${board.languagePolicy.target}%` : "disabled"}. Configure it in Teaching Intelligence.</p>
-      ${locked?"":`<form data-ncert-form="policy" class="form-grid">${Object.entries(labels).map(([key,label])=>`<label class="field">${label} weight<input name="${key}" type="number" min="0" max="100" step="0.01" value="${board.config.weights[key]}" required></label>`).join("")}
+    $("[data-ncert-policy]",root).innerHTML=`<h2>Lesson Rubric and Thresholds</h2>${rubricSummary(board)}
+      ${locked?"":`<h3>Edit lesson rules</h3><p class="muted">Configure the English target in Teaching Intelligence.</p><form data-ncert-form="policy" class="form-grid">${Object.entries(board.lessonFactors).map(([key,label])=>`<label class="field">${escape(label)} weight<input name="${key}" type="number" min="0" max="100" step="0.01" value="${board.config.weights[key]}" required></label>`).join("")}
       ${Object.entries(thresholds).map(([key,label])=>`<label class="field">${label}<input name="${key}" type="number" min="0" max="${key==="coverage"?100:key==="repeated"?30:10}" step="any" value="${board.config[key]}" required></label>`).join("")}
       <button class="btn primary" type="submit">Save lesson rules</button></form>`}`;
   }

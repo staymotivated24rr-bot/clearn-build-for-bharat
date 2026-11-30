@@ -4,8 +4,10 @@ import { languageSummary, round, type Span } from "./teaching-rubric.ts";
 
 export const lessonRubricVersion="ncert-lesson-v1";
 export const lessonValidationVersion="ncert-context-v2";
-export const lessonFactors={coverage:"Scheduled syllabus coverage",clarity:"Scientific accuracy and clarity",language:"English usage policy",
-  examples:"Practical applications",structure:"Lesson structure"} as const;
+export const lessonFactors={coverage:"Scheduled curriculum coverage",clarity:"Scientific accuracy and conceptual clarity",language:"English language policy",
+  examples:"Practical applications and real-world examples",structure:"Lesson structure"} as const;
+export const lessonEvidence={minimumTranscriptLetters:90,maximumUncertainObjectiveShare:0.2,minimumReviewedSeconds:15,
+  minimumReviewedSpeechShare:0.8} as const;
 export type LessonFactor=keyof typeof lessonFactors;
 export type Weights=Record<LessonFactor,number>;
 export const lessonWeights:Weights={coverage:30,clarity:30,language:15,examples:15,structure:10};
@@ -39,7 +41,7 @@ export function evaluateLanguage(recording:{spans:Span[];duration:number;reviewe
   const known=summary.seconds.en+summary.seconds.te+summary.seconds.hi;
   const low=total?summary.seconds.en/total*100:0;
   const high=total?(summary.seconds.en+summary.seconds.other+summary.uncertain)/total*100:100;
-  const reliable=!!recording?.reviewed&&known>=15&&known/total>=0.8;
+  const reliable=!!recording?.reviewed&&known>=lessonEvidence.minimumReviewedSeconds&&known/total>=lessonEvidence.minimumReviewedSpeechShare;
   const status=!policy.enabled?"Disabled":recording?.exception?"Exempt":!reliable?"Insufficient evidence":
     low+1e-9>=policy.target?"Met":high<policy.target-1e-9?"Below target":"Uncertain";
   const score=status==="Met"?10:status==="Below target"?round(10*low/policy.target):null;
@@ -86,7 +88,7 @@ function asserted(quote:string,transcript:string) {
 export function validateLessonObservations(input: unknown, transcript:string,objectives:Objective[],excerpt:boolean):Observations {
   const data=(input??{}) as Record<string,unknown>;
   const segments=new Map(sourceSegments(transcript).map(row=>[row.id,row.text]));
-  const enough=(transcript.match(/\p{L}/gu)?.length??0)>=90;
+  const enough=(transcript.match(/\p{L}/gu)?.length??0)>=lessonEvidence.minimumTranscriptLetters;
   const entries=(key:string)=>Array.isArray(data[key])?(data[key] as Record<string,unknown>[]).slice(0,30).filter(item=>item&&typeof item==="object"):[];
   const coverage=objectives.map(objective=>{
     const found=entries("coverage").find(item=>item.id===objective.id);
@@ -123,7 +125,7 @@ export function calculateLesson(observations:Observations,weights:Weights,langua
   const uncertain=observations.coverage.length-applicable.length;
   const points=applicable.reduce((sum,item)=>sum+(item.status==="Fully evidenced"?1:item.status==="Partially evidenced"?0.5:0),0);
   const percentage=applicable.length?round(100*points/applicable.length):null;
-  const enough=applicable.length>0&&uncertain/observations.coverage.length<=0.2;
+  const enough=applicable.length>0&&uncertain/observations.coverage.length<=lessonEvidence.maximumUncertainObjectiveShare;
   const factors:Record<LessonFactor,number|null>={coverage:enough&&percentage!==null?round(percentage/10):null,
     clarity:null,examples:null,structure:null,language:language.score};
   for (const row of observations.factors) factors[row.factor]=anchors[row.anchor];

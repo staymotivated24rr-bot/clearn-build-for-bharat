@@ -17,3 +17,17 @@
 !public/media/water.png
 !public/media/water.mp4
 !fixtures/classroom-question.wav
+!fixtures/family-preview/
+fixtures/family-preview/**
+!fixtures/family-preview/demo-family-understanding-question-original.wav
+!fixtures/family-preview/demo-family-understanding-question-translation.wav
+!fixtures/family-preview/demo-family-understanding-reply-original.wav
+!fixtures/family-preview/demo-family-understanding-reply-translation.wav
+!fixtures/family-preview/demo-family-missed-question-original.wav
+!fixtures/family-preview/demo-family-missed-question-translation.wav
+!fixtures/family-preview/demo-family-missed-reply-original.wav
+!fixtures/family-preview/demo-family-missed-reply-translation.wav
+!fixtures/family-preview/demo-family-progress-question-original.wav
+!fixtures/family-preview/demo-family-progress-question-translation.wav
+!fixtures/family-preview/demo-family-progress-reply-original.wav
+!fixtures/family-preview/demo-family-progress-reply-translation.wav

@@ -84,29 +84,49 @@ export async function attendanceView(root,{signal,capabilities}) {
   if(!select)return;
   const box=$("[data-roster]",root);
   const status=$("[role=status]",root);
+  const names={present:"Present",absent:"Absent",unknown:"Unmarked"};
+  let request=0;
   async function load() {
     const target=select.value;
+    const pending=++request;
+    box.innerHTML=empty("Loading attendance…");
     try {
       const rows=await api("/api/attendance/"+target,{signal});
-      if(signal.aborted||target!==select.value)return;
-      box.innerHTML=rows.map(r=>`<form class="reply row" data-student="${escape(r.id)}"><strong>${escape(r.name)}</strong>
-        ${r.sample?'<span class="tag">Sample attendance</span>':""}
-        <label class="field">Attendance for ${escape(r.name)}<select name="status" ${capabilities.readOnly?"disabled":""}>
-        ${["unknown","present","absent"].map(value=>`<option ${value===r.status?"selected":""} value="${value}">${value[0].toUpperCase()+value.slice(1)}</option>`).join("")}</select></label>
-        ${capabilities.readOnly?"":'<button class="btn" type="submit">Save attendance</button>'}</form>`).join("")||empty("No students are assigned to this class session.");
-    } catch(error) { if(!signal.aborted)setStatus(status,error.message,true); }
+      if(signal.aborted||pending!==request)return;
+      if(!rows.length) { box.innerHTML=empty("No students are assigned to this class session."); return; }
+      const present=rows.filter(row=>row.status==="present").length;
+      const absent=rows.filter(row=>row.status==="absent").length;
+      const marked=present+absent;
+      const totals=[["Total students",rows.length],["Present",present],["Absent",absent],["Unmarked",rows.length-marked],
+        ["Attendance",marked?`${Math.round(100*present/marked)}%`:"Unavailable"]];
+      box.innerHTML=`<dl class="ncert-scores" aria-label="Attendance totals">${totals.map(([label,value])=>`<div><dt>${label}</dt><dd>${value}</dd></div>`).join("")}</dl>
+        ${marked?`<p class="muted">Attendance is based on ${marked} marked student${marked===1?"":"s"}.</p>`:empty("No attendance evidence has been recorded for this session.")}
+        <div aria-label="Class roster">${rows.map(row=>{
+          const name=escape(row.name), mark=escape(row.status);
+          const detail=`<strong>${name}</strong><span class="tag" data-attendance-status="${mark}">${names[row.status]??"Unmarked"}</span>
+            ${row.sample?'<span class="tag">Sample attendance</span>':""}`;
+          return capabilities.readOnly?`<article class="reply row">${detail}</article>`:
+            `<form class="reply row" data-student="${escape(row.id)}">${detail}<label class="field">Attendance for ${name}<select name="status">
+            ${Object.entries(names).map(([value,label])=>`<option ${value===row.status?"selected":""} value="${value}">${label}</option>`).join("")}
+            </select></label><button class="btn" type="submit">Save attendance</button></form>`;
+        }).join("")}</div>`;
+    } catch(error) {
+      if(!signal.aborted&&pending===request) {box.innerHTML="";setStatus(status,error.message,true);}
+    }
   }
-  select.addEventListener("change",load,{signal});
+  select.addEventListener("change",()=>{setStatus(status,"");void load();},{signal});
   box.addEventListener("submit",async event=>{
     event.preventDefault();
     const form=event.target;
     const button=$("button",form);
+    const target=select.value;
     button.disabled=true;
     try {
-      await api("/api/attendance/"+select.value,{...post("POST",{studentId:form.dataset.student,status:form.elements.status.value}),signal});
+      await api("/api/attendance/"+target,{...post("POST",{studentId:form.dataset.student,status:form.elements.status.value}),signal});
+      if(signal.aborted||target!==select.value)return;
       setStatus(status,"Attendance saved.");
       await load();
-    } catch(error) {if(!signal.aborted)setStatus(status,error.message,true);}
+    } catch(error) {if(!signal.aborted&&target===select.value)setStatus(status,error.message,true);}
     finally{button.disabled=false;}
   },{signal});
   await load();

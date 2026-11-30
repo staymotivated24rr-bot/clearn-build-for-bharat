@@ -140,6 +140,14 @@ CLEARN accepts the public hostname only in read-only mode. It checks the request
 
 After deploying, open the HTTPS URL directly and try all four demo shortcuts. In **Education Officer → NCERT Evaluation**, open a fictional report and its supporting evidence. Verify the status shows read-only capabilities and that classroom writes are unavailable. Local `docker compose up` continues to bind to loopback.
 
+### Judge walkthrough for the fictional previews
+
+1. Open **Parent → Family Learning** or **Teacher → Parent Inbox**. Choose **Understanding equivalent fractions**, **Catching up after an absence**, or **Following learning progress**. Each conversation pairs an original-language message with a prepared, reviewed translation. English, Telugu and Hindi clips were synthesized offline with eSpeak NG and bundled as WAV files. The player labels original-language and translated playback separately. All participants and outcomes are fictional. [eSpeak NG language support](https://github.com/espeak-ng/espeak-ng/blob/master/docs/languages.md)
+2. In **Teacher → Attendance**, switch between the fractions and water-cycle sessions. The totals and status badges come from the selected session’s stored roster. Attendance percentages use present students divided by the number of students with a recorded mark. The **Student → Missed Classes**, **Parent → Family Learning** and **Education Officer → School Insights** views use those same sample absence records.
+3. In **Education Officer → NCERT Evaluation**, open **Lesson Rubric and Thresholds**. Review the configured weights, school policy target, alert thresholds and evidence requirements. Open a fictional report to compare academic quality, reviewed language evidence and combined ratings. Estimates use transcript words, and reviewed results use eligible speaking time. All ratings are provisional.
+
+The demo clips illustrate playback and translation labels. Listening quality and native-speaker pronunciation vary by synthetic voice. Message creation, recording, uploads, live translation and attendance or rubric edits require the local workflow.
+
 ## Teaching Intelligence
 
 In the **read-only preview**, sign in as **Education Officer → Teaching Intelligence**. Choose **Class 6 → Mathematics**, retain the default dates, and inspect a teacher report, language distribution, scheduled curriculum, private comparisons and notifications. The view uses a separate in-memory database of fictional lessons and stored attempts. Language intervals and rubric inputs are synthetic. CLEARN calculates the resulting ratings, gaps and notifications. In the teacher role, **My Teaching Insights** displays only that teacher's report.
