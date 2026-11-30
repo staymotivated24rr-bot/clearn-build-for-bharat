@@ -171,7 +171,12 @@ async function recording(request: IncomingMessage) {
   return validateAudio(await body(request,audioLimit),request.headers["content-type"] ?? "");
 }
 
-export function createApp(filename: string, { demo = false, readOnly = false, sessionLifetime = 8 * 60 * 60_000 } = {}) {
+const loopbackHost = /^(localhost|127\.0\.0\.1|\[::1\])(:\d{1,5})?$/i;
+const publicHostname = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/i;
+
+export function createApp(filename: string, { demo = false, readOnly = false, sessionLifetime = 8 * 60 * 60_000,
+  publicHost = process.env.CLEARN_PUBLIC_HOST } = {}) {
+  const allowedPublicHost = readOnly && publicHost && publicHostname.test(publicHost) ? publicHost.toLowerCase() : undefined;
   // The public preview must never open a local classroom database, even if configured with its path.
   const store = openStore(readOnly ? ":memory:" : filename);
   const lifetime = readOnly ? Math.min(sessionLifetime, 60 * 60_000) : sessionLifetime;
@@ -258,8 +263,11 @@ export function createApp(filename: string, { demo = false, readOnly = false, se
     const path = request.url?.split("?")[0] ?? "/";
     const method = request.method;
     try {
-      // Refuse foreign Host values even when DNS resolves them to this local server.
-      if (!/^(localhost|127\.0\.0\.1|\[::1\])(:\d{1,5})?$/i.test(request.headers.host ?? "")) {
+      // Routing and origin checks use the actual Host header, independent of proxy headers.
+      const hosts = request.headersDistinct.host;
+      const host = hosts?.length === 1 ? hosts[0] : "";
+      const publicRequest = allowedPublicHost !== undefined && host.toLowerCase() === allowedPublicHost;
+      if (!publicRequest && !loopbackHost.test(host)) {
         throw new InputError(403, "Open CLEARN using its localhost address.");
       }
       if (method === "GET" && assets.has(path)) {
@@ -271,13 +279,14 @@ export function createApp(filename: string, { demo = false, readOnly = false, se
       }
       if (method === "POST" || method === "PUT") {
         const origin = request.headers.origin;
-        if (request.headers["sec-fetch-site"] === "cross-site" ||
-            (origin && origin !== `http://${request.headers.host}` && origin !== `https://${request.headers.host}`)) {
+        const wrongOrigin = publicRequest ? origin !== `https://${allowedPublicHost}` :
+          origin && origin !== `http://${host}` && origin !== `https://${host}`;
+        if (request.headers["sec-fetch-site"] === "cross-site" || wrongOrigin) {
           throw new InputError(403, "Open CLEARN directly to perform this action.");
         }
       }
       const token = request.headers.cookie?.match(/(?:^|;\s*)clearn_session=([\w-]{43})(?:;|$)/)?.[1] ?? "";
-      const secure = (request.socket instanceof TLSSocket && request.socket.encrypted) || process.env.CLEARN_SECURE_COOKIE === "1";
+      const secure = publicRequest || (request.socket instanceof TLSSocket && request.socket.encrypted) || process.env.CLEARN_SECURE_COOKIE === "1";
       const cookie = (value: string, age: number) =>
         `clearn_session=${value}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${age}${secure ? "; Secure" : ""}`;
       if (path === "/api/login" && method === "POST") {

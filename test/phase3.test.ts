@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
+import { request as httpRequest } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -19,6 +20,7 @@ async function run(server: Server) {
   await once(server,"listening");
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   return {
+    base,
     client() {
       let cookie="";
       async function call(path:string,method="GET",value?:unknown,headers:Record<string,string>={}) {
@@ -342,4 +344,134 @@ test("read-only demo uses fresh samples and keeps each viewer's questions epheme
     await preview.close();
     await rm(temporary, { recursive: true, force: true });
   }
+});
+
+const previewHost = "preview.example.test";
+const previewOrigin = `https://${previewHost}`;
+
+// Node fetch supplies the URL authority as Host. Use HTTP requests for explicit Host test cases.
+function authorityClient(base:string,defaults:Record<string,string>={}) {
+  let cookie="";
+  async function call(path:string,method="GET",value?:unknown,headers:Record<string,string>={}) {
+    const payload=value instanceof Uint8Array?value:value===undefined?undefined:JSON.stringify(value);
+    const response=await new Promise<Response>((resolve,reject)=>{
+      const request=httpRequest(base+path,{method,headers:{cookie,
+        ...(typeof payload==="string"?{"Content-Type":"application/json"}:{}),...defaults,...headers}},reply=>{
+        const chunks:Uint8Array[]=[];
+        reply.on("data",chunk=>chunks.push(chunk));
+        reply.on("error",reject);
+        reply.on("end",()=>{
+          const received=new Headers();
+          for(let i=0;i<reply.rawHeaders.length;i+=2) received.append(reply.rawHeaders[i],reply.rawHeaders[i+1]);
+          resolve(new Response(Buffer.concat(chunks),{status:reply.statusCode,headers:received}));
+        });
+      });
+      request.on("error",reject);
+      request.end(payload);
+    });
+    const session=response.headers.get("set-cookie");
+    if(session) cookie=session.split(";")[0];
+    return response;
+  }
+  return {call,login:(id:string)=>call("/api/login","POST",{id,password:"Demo1234"})};
+}
+
+test("public preview host rules reject unapproved, forwarded, ambiguous and malformed hosts",async()=>{
+  const server=await run(createApp(":memory:",{readOnly:true,publicHost:previewHost}));
+  try {
+    const {call}=authorityClient(server.base);
+    for (const host of ["localhost","localhost:3000","127.0.0.1:3000","[::1]:3000",previewHost,previewHost.toUpperCase()]) {
+      assert.equal((await call("/","GET",undefined,{host})).status,200,host);
+    }
+    for (const host of ["other.example.test",`sub.${previewHost}`,`${previewHost}.evil.test`,`${previewHost}.`,`${previewHost}:443`,
+      `user@${previewHost}`,`${previewHost},evil.test`,"*.example.test"]) {
+      assert.equal((await call("/","GET",undefined,{host,"x-forwarded-host":previewHost,forwarded:`host=${previewHost};proto=https`})).status,403,host);
+    }
+    const duplicate=await new Promise<number|undefined>((resolve,reject)=>{
+      const request=httpRequest(server.base,{headers:["Host",previewHost,"Host","other.example.test"]},response=>{
+        response.resume();resolve(response.statusCode);
+      });
+      request.on("error",reject);request.end();
+    });
+    assert.equal(duplicate,403);
+  } finally {await server.close();}
+
+  for (const [readOnly,publicHost] of [[false,previewHost],[true,""],[true,"*.example.test"],
+      [true,previewOrigin],[true,`${previewHost}:443`]] as const) {
+    const restricted=await run(createApp(":memory:",{demo:true,readOnly,publicHost}));
+    try {
+      assert.equal((await authorityClient(restricted.base).call("/","GET",undefined,{host:previewHost})).status,403);
+      assert.equal((await restricted.client().call("/")).status,200);
+    } finally {await restricted.close();}
+  }
+});
+
+test("public browser actions require the exact HTTPS origin and public cookies stay secure",async()=>{
+  const server=await run(createApp(":memory:",{readOnly:true,publicHost:previewHost}));
+  const publicClient=authorityClient(server.base,{host:previewHost,"x-forwarded-proto":"https"});
+  const credentials={id:"STU1001",password:"Demo1234"};
+  try {
+    for (const origin of [undefined,"null",`http://${previewHost}`,`${previewOrigin}:444`,"https://other.example.test"]) {
+      const blocked=await publicClient.call("/api/login","POST",credentials,origin===undefined?{}:{origin});
+      assert.equal(blocked.status,403);
+      assert.equal(blocked.headers.get("set-cookie"),null);
+    }
+    assert.equal((await publicClient.call("/api/login","POST",credentials,{origin:previewOrigin,"sec-fetch-site":"cross-site"})).status,403);
+    const login=await publicClient.call("/api/login","POST",credentials,{origin:previewOrigin,"sec-fetch-site":"same-origin","x-forwarded-proto":"http"});
+    assert.equal(login.status,200);
+    const cookie=login.headers.get("set-cookie")!;
+    assert.match(cookie,/; HttpOnly; SameSite=Strict; Max-Age=3600; Secure$/);
+    assert.doesNotMatch(cookie,/; Domain=/i);
+    assert.equal((await publicClient.call("/api/explore","POST",{query:"fractions"},{origin:"https://other.example.test"})).status,403);
+    assert.equal((await publicClient.call("/api/logout","POST",undefined,{origin:`http://${previewHost}`})).status,403);
+    assert.equal((await publicClient.call("/api/lessons")).status,200);
+    const logout=await publicClient.call("/api/logout","POST",undefined,{origin:previewOrigin});
+    assert.match(logout.headers.get("set-cookie")!,/; HttpOnly; SameSite=Strict; Max-Age=0; Secure$/);
+    assert.equal((await publicClient.call("/api/lessons","GET",undefined,{cookie:cookie.split(";")[0]})).status,401);
+    const local=server.client();
+    assert.equal((await local.login("STU1001")).status,200);
+    assert.equal((await local.call("/api/explore","POST",{query:"fractions"},{origin:server.base})).status,200);
+    assert.equal((await local.call("/api/explore","POST",{query:"fractions"},{origin:previewOrigin})).status,403);
+  } finally {await server.close();}
+});
+
+test("public preview serves all four roles and blocks provider calls and classroom writes",async t=>{
+  for (const name of ["GEMINI_API_KEY","CARTESIA_API_KEY","CARTESIA_VOICE_ID"]) {
+    const previous=process.env[name];
+    process.env[name]="mock-key";
+    t.after(()=>{if(previous===undefined)delete process.env[name];else process.env[name]=previous;});
+  }
+  let providerCalls=0;
+  t.mock.method(globalThis,"fetch",async()=>{
+    providerCalls++;
+    throw new Error("External request during public preview");
+  });
+  const server=await run(createApp(":memory:",{readOnly:true,publicHost:previewHost}));
+  const publicClient=()=>authorityClient(server.base,{host:previewHost,origin:previewOrigin,"sec-fetch-site":"same-origin"});
+  try {
+    const student=publicClient(),teacher=publicClient(),parent=publicClient(),officer=publicClient();
+    for (const [client,id,role,path] of [[student,"STU1001","student","/api/lessons"],
+        [teacher,"TCH1001","teacher","/api/drafts"],[parent,"PAR1001","parent","/api/parent"],
+        [officer,"EDO1001","officer","/api/ncert/dashboard"]] as const) {
+      const login=await client.login(id);
+      assert.equal(login.status,200);
+      assert.equal((await login.json()).role,role);
+      assert.equal((await client.call(path)).status,200);
+      const status=await (await client.call("/api/status")).json();
+      assert.deepEqual([status.readOnly,status.gemini,status.stt,status.tts],[true,false,false,false]);
+    }
+    assert.equal((await student.call("/api/ncert/dashboard")).status,403);
+    assert.equal((await teacher.call("/api/drafts","POST",{})).status,403);
+    assert.equal((await teacher.call("/api/attendance/sample-fractions","POST",{studentId:"STU1001",status:"present"})).status,403);
+    const clip=await readFile(new URL("../fixtures/classroom-question.wav",import.meta.url));
+    for (const path of ["/api/transcriptions","/api/ncert/lessons/sample/audio?consent=yes"]) {
+      const upload=await teacher.call(path,"POST",clip,{"Content-Type":"audio/wav"});
+      assert.equal(upload.status,403);
+      assert.match((await upload.json()).error,/read-only preview/);
+    }
+    const reply=await student.call("/api/lessons/sample-fractions/questions","POST",{question:"What is a fraction?"});
+    assert.equal(reply.status,200);
+    assert.equal((await reply.json()).source,"retrieval");
+    assert.equal(providerCalls,0);
+  } finally {await server.close();}
 });

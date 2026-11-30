@@ -1,5 +1,17 @@
 # CLEARN verification
 
+## Public read-only hosting fix · 30 November 2026, IST
+
+The fix follows recovery checkpoint `1ebfc1d17b616f1bc980c3ff1ec0846e358c132e`. The checkout was tested against the Render-style setup in which an HTTPS proxy forwards HTTP to the app. The Render service itself was outside this verification. [Public hosting configuration and smoke test](README.md#public-read-only-hosting-on-render)
+
+| Gate | Result | Observed evidence |
+| --- | --- | --- |
+| Existing and new automated checks | **PASS** | `npm run check` and `npm test`. **20 passed, 0 failed, 0 skipped**, including the 17 existing tests. The new HTTP cases exercised loopback hosts, the configured public host, malformed and duplicate hosts, forwarded-host spoofing, public host rejection in write-enabled mode, missing or unapproved origins, and secure sign-in and sign-out cookies. |
+| Docker and actual HTTPS browser sign-in | **PASS** | Default key-free `docker compose up` returned HTTP 200 on loopback and 403 for the public hostname. A separate Docker container used the Render hostname and a loopback TLS proxy. Chrome sent the correct HTTPS origin, opened all four dashboards, and stored host-only `Secure`, `HttpOnly` and `SameSite=Strict` session cookies. |
+| Read-only and privacy restrictions | **PASS** | The browser received 403 for classroom changes and uploads. The automated test observed zero outbound provider calls. The Docker preview logged zero provider requests with test settings present and had no database or recording volume mounted. The tracked-file and local Git object audit reported no secret or private-data findings. |
+
+The public app requires `CLEARN_READ_ONLY=1`, a bare `CLEARN_PUBLIC_HOST` matching the browser hostname, and HTTPS at the edge. The existing write-enabled Compose setup remains loopback-only.
+
 ## Final submission release · 30 November 2026, IST
 
 This release integrates the supplied classroom banner with the verified application and automatic transcript language estimation. The publication target is public `main`, a fast-forward from premium UI checkpoint `281a947`. All earlier release checkpoints remain in the commit ancestry. [Publication inventory](PUBLICATION_MANIFEST.md)

@@ -122,7 +122,23 @@ npm start
 
 Open [http://localhost:3001](http://localhost:3001). The server uses a fresh in-memory set of fictional samples and a separate session cookie per browser context. Sessions expire within one hour and disappear on restart. Browse roles, play the sample videos and run text searches. Questions stay on the current page. Provider calls, recordings, uploads and classroom changes are disabled by the server. Use separate browser profiles when viewing both ports concurrently because localhost cookies are shared across ports.
 
-The write-enabled local demo uses one school across all four accounts. A public write-enabled deployment would require full visitor workspace isolation and separate operational controls. The read-only preview is verified on loopback.
+The write-enabled local demo uses one school across all four accounts and stays on loopback.
+
+### Public read-only hosting on Render
+
+Use the repository `Dockerfile` and configure these environment variables on the Render web service.
+
+```dotenv
+HOST=0.0.0.0
+CLEARN_READ_ONLY=1
+CLEARN_PUBLIC_HOST=clearn-build-for-bharat.onrender.com
+```
+
+Use Render’s assigned `PORT`. Set `CLEARN_PUBLIC_HOST` to the exact bare hostname of the HTTPS URL. Schemes, ports, paths, wildcards and multiple hosts are invalid. Leave provider keys and persistent disks unconfigured for this fictional preview. For the assigned `onrender.com` hostname, `/` can serve as the HTTP health-check path. [Render web services](https://render.com/docs/web-services#port-binding) · [Render health checks](https://render.com/docs/health-checks#http-health-checks-web-services-only)
+
+CLEARN accepts the public hostname only in read-only mode. It checks the request’s actual `Host` header. Render handles HTTPS, and public sign-in, sign-out and other POST or PUT actions require the matching HTTPS `Origin`. Public session cookies are host-only and use `Secure`, `HttpOnly` and `SameSite=Strict`. The preview seeds fictional in-memory data, disables provider calls and blocks recordings, uploads and classroom changes.
+
+After deploying, open the HTTPS URL directly and try all four demo shortcuts. In **Education Officer → NCERT Evaluation**, open a fictional report and its supporting evidence. Verify the status shows read-only capabilities and that classroom writes are unavailable. Local `docker compose up` continues to bind to loopback.
 
 ## Teaching Intelligence
 
@@ -196,7 +212,7 @@ flowchart LR
 - The server checks roles, school and class membership, and family links. It uses parameterised SQLite queries, an HttpOnly SameSite session cookie, and hashed passwords and session tokens. Local sessions expire after eight hours, or within one hour in read-only mode.
 - Provider keys stay in the ignored local environment file or the server environment. The Docker build context allows only the copied application files and the synthetic fixture. The read-only preview uses in-memory fictional data and disables provider calls even when keys are configured.
 - Use fictional material and obtain consent before recording. Cartesia receives audio when a participant asks to transcribe it and translated text when they request speech. Gemini receives the reviewed text when a participant asks for translation. Voice messages keep the original audio and reviewed text, plus any requested translations, for scoped conversation participants. SQLite and its backups are local and excluded from Git and Docker build inputs.
-- The write-enabled app is designed for loopback use with shared demo credentials and process-local quotas. Use the read-only preview for a restricted walkthrough. Internet-facing hosting has not been verified.
+- The write-enabled app is designed for loopback use with shared demo credentials and process-local quotas. Public hosting requires the restricted read-only settings and an HTTPS endpoint. [Public read-only hosting](#public-read-only-hosting-on-render)
 
 ## Development checks
 
@@ -231,7 +247,7 @@ The four demo shortcuts work from the sign-in page. The dashboards reuse the sam
 - Browser recording has time limits. The server validates container markers and file sizes and measures the WAV duration. The server does not independently measure every WebM, Ogg and MP4 recording’s duration.
 - The video library supports local MP4 samples and teacher-approved direct HTTPS videos. An external video may be blocked by its host.
 - Playback completion, questions and assessment attempts are activity signals. Assessment indicators are provisional. An answer with insufficient evidence does not count as a misconception.
-- The live local demo uses process-local sign-in, session and provider request limits. The read-only preview has a zero-call provider budget. Both configurations are designed for loopback use.
+- The live local demo uses process-local sign-in, session and provider request limits. The read-only preview makes zero provider calls and supports the configured HTTPS hostname.
 - The release demonstrates fictional learning activities. It has no measured educational outcomes. The generated lesson player shows scene transcripts. Word-timed captions are unavailable.
 
 ## Credits
