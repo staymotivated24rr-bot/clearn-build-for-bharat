@@ -620,6 +620,14 @@ video {
 .teaching-comparison caption { text-align: left; color: var(--muted); padding-block: 8px; }
 .teaching-comparison th, .teaching-comparison td { text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); padding: 9px 6px; overflow-wrap: anywhere; }
 .teaching-comparison small { display: block; color: var(--muted); }
+.ncert-check { display: flex; align-items: center; min-height: var(--target-size); gap: 9px; }
+.ncert-check input { width: 20px; min-height: 20px; height: 20px; flex: 0 0 20px; accent-color: var(--green); }
+.ncert-scores { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr)); gap: 12px; margin-block: 16px; }
+.ncert-scores div { border: 1px solid var(--line); border-radius: var(--radius-chip); background: var(--raised); padding: 12px; }
+.ncert-scores dt { color: var(--muted); }
+.ncert-scores dd { margin: 5px 0 0; font-size: 1.3rem; font-weight: 700; }
+.ncert-original { white-space: pre-wrap; overflow-wrap: anywhere; }
+[data-ncert-report] blockquote { margin-inline: 0; border-left: 3px solid var(--purple-light); padding-inline-start: 12px; }
 .message-language { align-items: end; }
 .message-language .field { flex: 1 1 155px; }
 .translated-message {

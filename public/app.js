@@ -4,6 +4,7 @@ import { assessmentView, progressView } from "./learning-views.js";
 import { attendanceView, missedView, studentHome, videoView } from "./classroom-views.js";
 import { feedbackView, insightView } from "./insight-views.js";
 import { teachingView } from "./teaching-view.js";
+import { ncertView } from "./ncert-view.js";
 import { familyView } from "./family-views.js";
 import { lessonGenerator, narratedPlayer } from "./narrated-player.js";
 
@@ -36,10 +37,10 @@ let liveAudio;
 let account;
 let videoQuery = "";
 const navigation = {
-  teacher: [["teacher", "Lesson Studio", "book"], ["attendance", "Attendance", "cap"], ["class-insights", "Class Insights", "building"], ["manage-videos", "Manage Videos", "book"], ["inbox", "Parent Inbox", "heart"], ["my-teaching", "My Teaching Insights", "building"]],
+  teacher: [["teacher", "Lesson Studio", "book"], ["ncert", "NCERT Evaluation", "book"], ["attendance", "Attendance", "cap"], ["class-insights", "Class Insights", "building"], ["manage-videos", "Manage Videos", "book"], ["inbox", "Parent Inbox", "heart"], ["my-teaching", "My Teaching Insights", "building"]],
   student: [["student", "Home", "cap"], ["lessons", "My Lessons", "book"], ["missed", "Missed Classes", "book"], ["videos", "Video Library", "book"], ["doubt", "Ask a Doubt", "mic"], ["assessment", "Test My Understanding", "cap"], ["progress", "My Progress", "heart"]],
   parent: [["parent", "Child’s Learning", "heart"]],
-  officer: [["officer", "School Insights", "building"], ["teaching", "Teaching Intelligence", "cap"]],
+  officer: [["officer", "School Insights", "building"], ["teaching", "Teaching Intelligence", "cap"], ["ncert", "NCERT Evaluation", "book"]],
 };
 
 document.querySelectorAll("[data-icon]").forEach((element) => { element.innerHTML = icon(element.dataset.icon); });
@@ -346,6 +347,7 @@ async function render(moveFocus = true) {
     const context = { signal, account, capabilities, icon, recorderMarkup, go, query: videoQuery,
       onNarrated(card,id) { void narratedPlayer(card,id,context); } };
     if (view === "attendance") await attendanceView(screen,context);
+    else if (view === "ncert") await ncertView(screen,context);
     else if (view === "teaching" || view === "my-teaching") await teachingView(screen,context);
     else if (view === "class-insights") await insightView(screen,context,true);
     else if (role === "officer") await insightView(screen,context);

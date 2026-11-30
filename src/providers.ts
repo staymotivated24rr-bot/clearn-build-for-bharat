@@ -110,17 +110,32 @@ export async function transcribe(headers: HeadersInit, audio: Buffer): Promise<s
 }
 
 export async function transcribeRecording(headers: HeadersInit, audio: Buffer, mime: string, filename: string, language: "en" | "te" | "hi" = "en"): Promise<string> {
+  return (await transcribeSource(headers,audio,mime,filename,language,false)).transcript;
+}
+
+export function transcribeClassroomRecording(headers:HeadersInit,audio:Buffer,mime:string,filename:string,language:"en"|"te"|"hi") {
+  return transcribeSource(headers,audio,mime,filename,language,true);
+}
+
+async function transcribeSource(headers:HeadersInit,audio:Buffer,mime:string,filename:string,language:"en"|"te"|"hi",timed:boolean) {
   const form = new FormData();
   form.set("file", new Blob([new Uint8Array(audio)], { type: mime }), filename);
   form.set("model", sttModel);
   form.set("language", language);
+  if(timed)form.set("timestamp_granularities[]","word");
   return request("Cartesia", "speech-to-text", `${cartesiaBase}/stt`, {
     method: "POST", headers, body: form,
   }, async (response) => {
     const result = await response.json();
     const transcript = typeof result?.text === "string" ? result.text.trim() : "";
     if (!transcript) throw new SmokeError("No speech was detected. Try recording again closer to the microphone.");
-    return transcript;
+    const words=timed&&Array.isArray(result?.words)?result.words.slice(0,5000).flatMap((row:unknown)=>{
+      if(!row||typeof row!=="object")return [];
+      const {word,start,end}=row as Record<string,unknown>;
+      return typeof word==="string"&&word.length>0&&word.length<=80&&typeof start==="number"&&typeof end==="number"&&
+        Number.isFinite(start)&&Number.isFinite(end)&&start>=0&&end>=start?[{word,start,end}]:[];
+    }):[];
+    return {transcript,words:words as {word:string;start:number;end:number}[]};
   });
 }
 

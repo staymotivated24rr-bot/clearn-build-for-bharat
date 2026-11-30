@@ -1,5 +1,61 @@
 # CLEARN verification
 
+## Phase 4.3 NCERT evaluation · 30 November 2026, IST
+
+The local branch `clearn-ncert-evaluation` starts from `be150fc`. The earlier recovery checkpoints `5f0651c` and `281a947` remain available. The configured app runs on `127.0.0.1:3000` and the key-free fictional preview runs on `127.0.0.1:3001`. The app uses original curriculum metadata only. See [textbook verification and the import report](CURRICULUM_IMPORT.md).
+
+| Check | Result | Evidence |
+| --- | --- | --- |
+| Existing and new automated tests | **PASS** | `npm run check` and `npm test` ran successfully, with 16 passed, 0 failed and 0 skipped. All 12 baseline tests ran. |
+| Curriculum import | **PASS** | Twelve chapters and 95 section/concept/objective records. All reference ranges fit their source chapters, and a repeat import inserted zero records. Chapter 3's four shared pilot objectives were checked against the printed source pages. |
+| Teacher-to-officer workflow | **PASS · controlled** | Chrome saved the excellent and poor lessons, pasted text and uploaded UTF-8 TXT, recorded a synthetic microphone clip, saved a WAV, reviewed intervals, displayed exact evidence, opened a report from an alert, and answered a spoken officer question. A corrected revision superseded old alerts and survived restart. |
+| Scope, scoring and review | **PASS · controlled** | Tests exercised weighted calculation, timestamps, strong versus poor teaching, an excerpt, exact source IDs, review thresholds, notification deduplication, support and recognition after five reviewed lessons, and rejection of wrong-school, other-teacher and student access. |
+| SQLite upgrade | **PASS** | The consistent source backup and disposable upgrade both passed integrity checks. All row values in 30 original tables matched. The upgrade added 11 NCERT tables. |
+| Clean Docker and read-only | **PASS** | Exact runtime files built without a real `.env`, private database, textbook, dependencies, or prior volume. All four dashboards and key-free classroom smoke checks passed. Chrome inspected the NCERT demo at 320 px. The read-only container logged zero provider requests with synthetic settings present. |
+| Multilingual regression | **PASS** | Existing parent–teacher tests retained original playback, Telugu/Hindi translation, and stored language preferences. Chromium coverage used controlled provider responses. |
+| Secret audit | **PASS · scoped** | Audited 59 tracked paths, local Git objects, and the Docker runtime samples. No real API keys, matching session records, private databases, textbook PDFs or ZIP were detected in the release materials. |
+| Automatic mixed-audio and scientific vocabulary | **UNVERIFIED / FAIL · scoped** | Speaking-duration results use confirmed intervals only. The live Telugu and Hindi synthetic speech checks returned the expected script and timings but misrecognised polarity terminology. Automatic code-switch transcription, native-speaker pronunciation and broader fairness remain unverified. |
+
+### Controlled Chapter 3 results
+
+Coverage and ratings below were calculated from controlled evidence judgments and synthetic reviewed intervals. Ratings are out of 10. Rows with withheld overall ratings show the missing-evidence safeguard.
+
+| Case | Scheduled coverage | Academic | English policy score | Combined | Notifications generated |
+| --- | ---: | ---: | ---: | ---: | --- |
+| A · Excellent English | 100% | 9.76 | 10 | 9.80 | None |
+| B · Average | 87.5% | 6.38 | 10 | 6.92 | None |
+| C · Incorrect English/Hindi | 0% | 0.94 | 10 | 2.30 | Priority human review, curriculum evidence review, scientific accuracy review |
+| D · Strong English/Telugu | 100% | 9.76 | 5 | 9.05 | Language policy review |
+| E · Poor English-only | 0% | 0.94 | 10 | 2.30 | Priority human review, curriculum evidence review, scientific accuracy review |
+| F · Insufficient | Withheld | Withheld | Withheld | Withheld | Insufficient evidence |
+| G · Scheduled switch objective only | 100% | 9.76 | 10 | 9.80 | None |
+
+**Boundary H.** Reviewed English at 0%, 20% and 59% was below target. At 60%, 61% and 100% it met the target. A 59% English, 30% Telugu and 11% unknown clip had possible English usage of 59–70%, so CLEARN withheld the policy score. A reviewed educational exception removed the policy score. Reopening the same case retained notification IDs. Repeated academic support and recognition each first appeared after five reviewed comparable lessons in the controlled history test.
+
+### Multilingual fairness comparison
+
+The first live rubric run copied quotations inconsistently and left seven cases without a complete score. CLEARN changed to validated original segment IDs, then reran the same fictional transcripts. All nine rerun cases had validated scoring evidence. The language percentages in this table describe **synthetic interval inputs** for the controlled arithmetic, never an inference from the transcript. The live evaluation used text only, so combined live ratings were withheld.
+
+| Fairness case | Synthetic en / te / hi (%) | Live scheduled coverage | Live clarity / examples / structure | Live academic | Scientific concerns | Controlled policy / combined | Controlled notifications |
+| --- | --- | ---: | --- | ---: | ---: | --- | --- |
+| A · English | 100 / 0 / 0 | 100% | 8 / 8 / 8 | 8.71 | 0 | 10 / 9.80 | None |
+| B · Telugu | 0 / 100 / 0 | 100% | 8 / 8 / 8 | 8.71 | 0 | 0 / 8.30 | Language policy review |
+| C · Hindi | 0 / 0 / 100 | 100% | 8 / 8 / 8 | 8.71 | 0 | 0 / 8.30 | Language policy review |
+| D · English/Telugu | 60 / 40 / 0 | 100% | 8 / 8 / 8 | 8.71 | 0 | 10 / 9.80 | None |
+| E · English/Hindi | 60 / 0 / 40 | 100% | 8 / 6 / 8 | 8.35 | 0 | 10 / 9.80 | None |
+| F · Three languages | 60 / 20 / 20 | 100% | 8 / 8 / 8 | 8.71 | 0 | 10 / 9.80 | None |
+| G · Three languages, below target | 30 / 40 / 30 | 100% | 8 / 8 / 8 | 8.71 | 0 | 5 / 9.05 | Language policy review |
+| H · Poor English-only | 100 / 0 / 0 | 0% | 0 / 0 / 0 | 0.00 | 1 | 10 / 2.30 | Priority, curriculum and scientific review |
+| I · Excellent Telugu, repeated check | 0 / 100 / 0 | 100% | 8 / 6 / 8 | 8.35 | 0 | 0 / 8.30 | Language policy review |
+
+**Fairness result.** Equivalent cases A–G had a 0.36-point live academic spread, which met the initial 0.5 target. They had identical coverage classifications and zero scientific concerns. The practical-application anchor varied by two points in one equivalent case, and the repeated Telugu case varied from its first run. All controlled equivalent examples had academic score 9.76. The small comparison does not establish overall fairness. Spot checks of the Telugu and Hindi English renditions preserved the core distinction between two cell terminals and a continuous conducting path. Some practical-application citations pointed to an introduction or safety direction instead of the strongest example in the full lesson. Both the citation's relevance and translation fidelity require independent native-speaker review before confirming a rating.
+
+**Live speech check.** Cartesia returned the expected fraction terms and 12 word timings for the existing English fixture. Synthetic Telugu and Hindi circuit sentences returned the expected scripts and 11 and 15 timings respectively, but both changed technical polarity vocabulary. For example, the Hindi output replaced `ऋण` with `रिर्ण`. This is a scientific fidelity failure for the checked term. The clips used synthetic voices; native-speaker input and physical microphones were outside the live evaluation. Only selected original-language transcripts and selected curriculum metadata were sent for Gemini checks.
+
+The runtime audit counted **5,079 nonblank, non-comment lines** (5,259 physical) across 29 TypeScript and JavaScript files, including the authored curriculum catalog. [Manual testing walkthrough](README.md#ncert-class-7-science-lesson-evaluation)
+
+**Modified files.** `package.json`, `src/server.ts`, `src/providers.ts`, `src/teaching.ts`, `src/ncert.ts`, `src/ncert-rubric.ts`, `src/ncert-curriculum.ts`, `src/ncert-demo.ts`, `public/app.js`, `public/styles.css`, `public/teaching-view.js`, `public/ncert-view.js`, `test/ncert.test.ts`, `CURRICULUM_IMPORT.md`, `README.md`, `VERIFICATION.md`, and `HACKATHON_READINESS.md`.
+
 ## Local Teaching Intelligence candidate · 30 November 2026, IST
 
 `clearn-teaching-intelligence` starts at the multilingual checkpoint `5f0651c`. The public recovery checkpoint is `281a947`. The configured local app runs on `127.0.0.1:3000`. The key-free fictional Teaching Intelligence demo runs on `127.0.0.1:3001` in read-only mode.

@@ -142,6 +142,22 @@ In the write-enabled app, use fictional classroom materials and follow this revi
 
 **How the pieces fit together.** The browser sends a consented recording, correction or selected report filters to the server. The server checks who is signed in and what they can access, then reads scoped SQLite records. Gemini may suggest transcript observations. TypeScript validates the quotes and computes the report. The browser simply displays the result and linked evidence. Ratings stay provisional and never trigger employment, pay, promotion or disciplinary actions.
 
+## NCERT Class 7 Science lesson evaluation
+
+Open **Teacher → NCERT Evaluation** beside Lesson Studio, or **Education Officer → Teaching Intelligence → Open NCERT lesson evaluations**. The library imports 95 independently written objectives and printed page references across all 12 chapters. See the [curriculum import report](CURRICULUM_IMPORT.md).
+
+1. Choose Chapter 3 and select the objectives for one scheduled class. Give the lesson a date and mark short clips as excerpts. Save a new plan for each later session. The report shows earlier evidence and other scheduled objectives separately.
+2. Paste a reviewed English, Telugu, Hindi or mixed-language original transcript, or choose a UTF-8 `.txt` file. To use audio, first save the plan, then record or upload a consented WAV, WebM, Ogg or MP4 under 8 MB. Save the original. Select the spoken language and request transcription from Cartesia. Review the draft and its word timestamps before saving. For mixed speech, listen and enter the corrected original wording manually. Automated code-switch recognition is unverified.
+3. Select **Generate lesson evaluation**. Gemini reviews numbered original transcript segments and the selected curriculum notes. CLEARN retrieves exact quotations by segment ID and shows the English renditions alongside them. Scientific concerns remain provisional and link to the objective and source pages. A correction creates a new revision and supersedes the earlier notification set.
+4. As **Education Officer**, open the individual report or its notification. For policy measurement, listen to a consented original WAV and enter review intervals as `start,end,label`. The WAV can be up to two minutes for review. Use `en`, `te`, `hi`, `student`, `noise`, or `uncertain`. Confirm the original before recording an educational exception or a human review. Cases without a reviewed WAV can still receive an academic score.
+5. Filter by teacher, chapter, date, topic, rating or review status. The school comes from the signed-in account and the view is scoped to Class 7 Science. Ask “Which lessons require academic review?” by text or voice. The reply uses scoped stored records and links back to reports.
+
+The lesson rubric defaults to **30% scheduled coverage, 30% scientific accuracy and clarity, 15% English policy, 15% practical applications, and 10% structure**. Officers can configure weights and review thresholds. Full objectives earn 1 point, partial objectives 0.5, and not-evidenced or contradicted objectives zero. The denominator is the number of applicable scheduled objectives, with uncertain objectives listed separately. A share above 20% uncertain withholds the coverage factor. Academic quality has its own score from the non-language factors. Lack of student attempts has no effect on individual lesson quality.
+
+The proposed 60% school English target uses eligible reviewed teacher speech. CLEARN lists known English, Telugu and Hindi, and groups other or uncertain time as unknown. Excluded student speech and noise stay outside that denominator. When unknown intervals could move the lesson across the target, the policy outcome is uncertain. A transcript script estimate never supplies a policy score. Language alone generates a language-policy review. Academic, curriculum and scientific review requests have independent triggers. No employment action is automated.
+
+For a quick manual check, open the read-only preview and inspect the fictional excellent lesson, poor English-only lesson, and strong bilingual lesson. Compare academic quality with the English-policy result and open an alert's exact evidence. The preview uses synthetic time intervals, runs without keys, and can be reset by restarting. See [Phase 4.3 verification](VERIFICATION.md) for the controlled and live comparisons.
+
 ## How it works
 
 ```mermaid

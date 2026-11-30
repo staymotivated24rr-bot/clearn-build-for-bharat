@@ -1,5 +1,9 @@
 # CLEARN submission readiness
 
+**30 November 2026, IST.** The local Phase 4.3 branch adds the NCERT Class 7 Science library, lesson-level evidence and officer review. All 16 tests and the clean key-free Docker workflow passed. The first live comparison required exact segment-ID grounding. The rerun had a 0.36-point academic spread for equivalent language variants. Live Telugu and Hindi technical word recognition still requires human correction, and automatic mixed-audio recognition remains unverified. The `be150fc` Teaching Intelligence checkpoint is the local fallback, and `281a947` is the public fallback. [Phase 4.3 verification](VERIFICATION.md#phase-43-ncert-evaluation--30-november-2026-ist)
+
+## Teaching Intelligence checkpoint
+
 **30 November 2026, IST.** The local `clearn-teaching-intelligence` candidate builds from `5f0651c`, with `281a947` available as the public fallback. It adds dated syllabus evidence, reviewed-audio language calculations, a configurable English policy, private provisional reports, notifications, eligible comparisons and officer questions. The 12-test suite, clean Docker and zero-provider fictional preview passed. Automatic mixed-language classroom measurement and live model quality remain unverified. See [the Teaching Intelligence verification](VERIFICATION.md#local-teaching-intelligence-candidate--30-november-2026-ist).
 
 ## Multilingual development checkpoint

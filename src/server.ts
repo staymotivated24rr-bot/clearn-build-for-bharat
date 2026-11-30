@@ -12,10 +12,14 @@ import { narratedId, narratedLibrary, wavSeconds, writeLesson } from "./narrated
 import { openStore, type LessonInput } from "./db.ts";
 import { SmokeError, setting } from "./http.ts";
 import { answerQuestion, summarize } from "./learning.ts";
-import { cartesiaHeaders, cartesiaVoice, synthesize, transcribeRecording } from "./providers.ts";
+import { cartesiaHeaders, cartesiaVoice, synthesize, transcribeClassroomRecording, transcribeRecording } from "./providers.ts";
 import { teaching, type Scope } from "./teaching.ts";
 import { teachingDemo } from "./teaching-demo.ts";
 import { defaultWeights, factors, suggestMarks, validateSpans, weightedScore, type Factor } from "./teaching-rubric.ts";
+import { curriculum, objectivesFor } from "./ncert-curriculum.ts";
+import { ncertClass, ncertStore } from "./ncert.ts";
+import { seedNcertDemo } from "./ncert-demo.ts";
+import { suggestLessonObservations, validWeights } from "./ncert-rubric.ts";
 
 class InputError extends Error {
   status: number;
@@ -34,6 +38,7 @@ const assets = new Map([
   ["/classroom-views.js", ["classroom-views.js", "text/javascript; charset=utf-8"]],
   ["/insight-views.js", ["insight-views.js", "text/javascript; charset=utf-8"]],
   ["/teaching-view.js", ["teaching-view.js", "text/javascript; charset=utf-8"]],
+  ["/ncert-view.js", ["ncert-view.js", "text/javascript; charset=utf-8"]],
   ["/family-views.js", ["family-views.js", "text/javascript; charset=utf-8"]],
   ["/narrated-player.js", ["narrated-player.js", "text/javascript; charset=utf-8"]],
   ["/media/fractions.png", ["media/fractions.png", "image/png"]],
@@ -123,6 +128,23 @@ function teachingDate(data:Record<string,unknown>, key:string) {
   return value;
 }
 
+function ncertInput(data:Record<string,unknown>) {
+  const chapter=data.chapter;
+  const ids=data.objectives;
+  if (typeof chapter!=="number"||!Number.isInteger(chapter)||!Array.isArray(ids)||!ids.length||ids.length>10||ids.some(id=>typeof id!=="string")) {
+    throw new InputError(400,"Choose one chapter and one to ten scheduled objectives.");
+  }
+  const refs=objectivesFor(chapter,ids);
+  if(refs.length!==ids.length) throw new InputError(400,"Choose distinct objectives from the selected chapter.");
+  const topic=field(data,"topic","Section",100);
+  if (topic!=="Multiple sections"&&!refs.every(item=>item.section===topic)) throw new InputError(400,"Choose objectives within the selected section.");
+  const minutes=data.minutes;
+  if (minutes!==null&&(typeof minutes!=="number"||!Number.isFinite(minutes)||minutes<=0||minutes>240)) throw new InputError(400,"Enter a lesson duration of up to 240 minutes.");
+  if (typeof data.excerpt!=="boolean") throw new InputError(400,"Indicate whether this is a lesson excerpt.");
+  return {title:field(data,"title","Lesson title",110),chapter,topic,objectives:refs.map(item=>item.id),date:teachingDate(data,"date"),minutes,
+    excerpt:data.excerpt,transcript:field(data,"transcript","Original-language transcript",12000,true)};
+}
+
 function validateAudio(bytes:Buffer, type:string) {
   const mime=type.split(";")[0].trim().toLowerCase();
   const formats = new Map<string, [string, (bytes: Buffer) => boolean]>([
@@ -158,6 +180,8 @@ export function createApp(filename: string, { demo = false, readOnly = false, se
   const academic = insights(store.db);
   const sampleTeaching = readOnly ? teachingDemo() : undefined;
   const intelligence = sampleTeaching ?? teaching(store.db,store.get);
+  const ncert = ncertStore(store.db,intelligence.policy,readOnly);
+  if (readOnly) seedNcertDemo(ncert);
   const inbox = messaging(store.db);
   const narrated = narratedLibrary(store.db);
   const narrationJobs = new Map<string,{ state:"running"|"done"|"failed"; detail:string; resource?:string; duration?:number }>();
@@ -169,6 +193,7 @@ export function createApp(filename: string, { demo = false, readOnly = false, se
   const audioJobs = new Map<string, Promise<Uint8Array>>();
   const messageJobs = new Map<string, Promise<void>>();
   const teachingJobs = new Map<string,Promise<void>>();
+  const ncertJobs = new Map<string,Promise<void>>();
   function role(user: User, ...roles: Role[]) {
     if (!roles.includes(user.role)) throw new InputError(403, "This action is unavailable for your role.");
   }
@@ -282,11 +307,138 @@ export function createApp(filename: string, { demo = false, readOnly = false, se
         throw new InputError(429, "Too many workspace requests. Try again in a minute.");
       }
       if (readOnly && method !== "GET" && !(method === "POST" &&
-          (["/api/explore", "/api/insights", "/api/teaching/query"].includes(path) || /^\/api\/lessons\/[a-z0-9-]{1,60}\/questions$/.test(path)))) {
+          (["/api/explore", "/api/insights", "/api/teaching/query", "/api/ncert/query"].includes(path) || /^\/api\/lessons\/[a-z0-9-]{1,60}\/questions$/.test(path)))) {
         throw new InputError(403, "This read-only preview uses sample data. Changes and recordings are disabled.");
       }
       if (method === "GET" && path === "/api/status") {
         return json(response, 200, { mode: gemini && stt && tts ? "live" : gemini || stt ? "partial" : "demo", readOnly, gemini, stt, tts, classes: user.classes, subjects });
+      }
+      if(path.startsWith("/api/ncert/")) {
+        role(user,"teacher","officer");classAccess(user,ncertClass);
+        const params=new URL(request.url??"/","http://localhost").searchParams;
+        const filters=Object.fromEntries(params);
+        if(filters.school&&filters.school!==user.school) throw new InputError(403,"This school is outside your assignment.");
+        for (const key of ["from","to"]) if(filters[key]) teachingDate(filters,key);
+        if(path==="/api/ncert/library"&&method==="GET") return json(response,200,{...curriculum,imported:ncert.imported});
+        if(path==="/api/ncert/dashboard"&&method==="GET") return json(response,200,ncert.board(user,filters));
+        if(path==="/api/ncert/policy"&&method==="PUT") {
+          role(user,"officer");const {weights,academic,priority,coverage,repeated,recognition}=await fields(request);
+          const between=(value:unknown,min:number,max:number):value is number=>typeof value==="number"&&Number.isFinite(value)&&value>=min&&value<=max;
+          if(!validWeights(weights)||!between(academic,0,10)||!between(priority,0,10)||priority>academic||!between(coverage,0,100)||
+            !between(repeated,5,30)||!Number.isInteger(repeated)||!between(recognition,academic,10)) throw new InputError(400,"Enter valid thresholds and weights that total 100%. Repeated review needs at least five lessons.");
+          ncert.setPolicy(user,{weights,academic,priority,coverage,repeated,recognition});return json(response,200,{ok:true});
+        }
+        if(path==="/api/ncert/lessons"&&method==="POST") {
+          role(user,"teacher");
+          if(!limit(`ncert-lesson:${user.id}`,12,60_000)) throw new InputError(429,"Wait before saving more lesson plans.");
+          const saved=ncert.save(user,ncertInput(await fields(request)));
+          if(!saved) throw new InputError(409,"Could not save the lesson.");
+          return json(response,201,ncert.detail(saved));
+        }
+        if(path==="/api/ncert/query"&&method==="POST") {
+          role(user,"officer");const data=await fields(request);
+          const query=field(data,"query","Lesson question",350).toLowerCase();
+          const board=ncert.board(user,filters);
+          const chosen=typeof data.lesson==="string"&&data.lesson!==""?board.reports.filter(report=>report.id===data.lesson):board.reports;
+          const rows: {lesson:string;text:string}[]=[];
+          for(const item of chosen) {
+            if(/english|language target/.test(query)) {
+              if(item.language.status==="Below target") rows.push({lesson:item.id,text:`${item.title} · ${item.name} · ${item.language.composition.en}% classified English · reviewed below target`});
+            }else if(/misconception|scientific error|inaccurac/.test(query)) {
+              for(const finding of item.review?.findings??[]) rows.push({lesson:item.id,text:`${item.title} · “${finding.quote}” · ${finding.correction}`});
+            }else if(/not evidenced|coverage|curriculum/.test(query)) {
+              for(const objective of item.review?.coverage??[]) if(objective.status!=="Fully evidenced") rows.push({lesson:item.id,
+                text:`${item.title} · ${item.refs.find(ref=>ref.id===objective.id)?.concept} · ${objective.status}`});
+            }else if(/below six|below 6|academic review|needs review|require review/.test(query)) {
+              if(item.rating?.academic!=null&&item.rating.academic<(/below (?:six|6)/.test(query)?6:board.config.academic)) {
+                rows.push({lesson:item.id,text:`${item.title} · ${item.name} · academic ${item.rating.academic}/10 · “${item.review?.factors[0]?.quote??"No factor excerpt"}”`});
+              }
+            }else {
+              for(const factor of item.review?.factors.filter(value=>!/effectiv|practice/.test(query)||value.anchor==="excellent"||value.anchor==="strong")??[]) {
+                rows.push({lesson:item.id,text:`${item.title} · ${factor.factor} · “${factor.quote}”`});
+              }
+            }
+          }
+          return json(response,200,{answer:rows.length?`${rows.length} matching observations from authorised lesson records.`:"No matching verified evidence was found in this selection.",evidence:rows.slice(0,15)});
+        }
+        const notification=path.match(/^\/api\/ncert\/alerts\/([a-f0-9]{64})$/);
+        if(notification&&method==="PUT") {
+          role(user,"officer");const status=field(await fields(request),"status","Review status",25);
+          if(!["Acknowledged","Request evidence","Dismissed","Resolved"].includes(status)) throw new InputError(400,"Choose a valid notification action.");
+          if(!ncert.status(user,notification[1],status)) throw new InputError(404,"Current notification not found.");
+          return json(response,200,{ok:true});
+        }
+        const route=path.match(/^\/api\/ncert\/lessons\/([a-z0-9-]{1,60})(?:\/(audio|transcribe\/(?:en|te|hi)|review-audio|evaluate|review))?$/);
+        if(!route) throw new InputError(404,"NCERT action not found.");
+        const [,id,action]=route;
+        const lesson=ncert.get(user,id);
+        if(!lesson) throw new InputError(404,"Lesson not found in this scope.");
+        if(!action&&method==="GET") return json(response,200,{...ncert.detail(lesson),history:ncert.lessonHistory(user,id)});
+        if(!action&&method==="PUT") {
+          role(user,"teacher");const data=await fields(request);
+          if(revision(data)!==lesson.revision) throw new InputError(409,"Refresh this lesson before saving a correction.");
+          const saved=ncert.save(user,ncertInput(data),lesson);
+          if(!saved) throw new InputError(409,"The lesson changed while saving.");
+          return json(response,200,ncert.detail(saved));
+        }
+        if(action==="audio"&&method==="GET") {
+          const clip=ncert.audio(id);
+          if(!clip||!clip.bytes.length) throw new InputError(404,"Original audio is unavailable.");
+          return sendMedia(request,response,clip.bytes,clip.mime);
+        }
+        if(action==="audio"&&method==="POST") {
+          role(user,"teacher");if(params.get("consent")!=="yes") throw new InputError(400,"Confirm that this fictional or consented recording may be used for the report.");
+          if(!limit(`ncert-audio:${user.id}`,8,60_000)) throw new InputError(429,"Wait before attaching more audio.");
+          const clip=await recording(request);
+          ncert.saveAudio(user,id,{...clip,duration:clip.mime==="audio/wav"?wavSeconds(clip.bytes):null});
+          return json(response,201,{recording:ncert.recording(id)});
+        }
+        if(action?.startsWith("transcribe/")&&method==="POST") {
+          role(user,"teacher");need(stt,"NCERT lesson transcription");
+          const code=action.slice("transcribe/".length);
+          if(!isMessageLanguage(code)) throw new InputError(400,"Choose English, Telugu or Hindi.");
+          const clip=ncert.audio(id);
+          if(!clip||!clip.bytes.length) throw new InputError(409,"Save the original recording first.");
+          const checked=validateAudio(clip.bytes,clip.mime);providerBudget(user);
+          const {transcript,words}=await transcribeClassroomRecording(cartesiaHeaders(),checked.bytes,checked.mime,checked.filename,code);
+          if(!ncert.saveTranscription(user,id,clip.version,code,transcript.slice(0,12000),words)) throw new InputError(409,"Refresh after the original recording changes.");
+          return json(response,200,{transcript:transcript.slice(0,12000),words,language:code,method:"Selected-language transcription; review the original audio before use"});
+        }
+        if(action==="review-audio"&&method==="POST") {
+          role(user,"officer");const data=await fields(request);const clip=ncert.recording(id);
+          if(!clip||clip.duration===null||data.version!==clip.version||data.confirmed!==true) throw new InputError(409,"Open the current WAV and confirm that you listened and verified its intervals.");
+          const spans=validateSpans(data.spans,clip.duration);
+          if(!spans) throw new InputError(400,"Provide valid non-overlapping timestamps within the WAV.");
+          if(!ncert.reviewAudio(user,id,clip.version,spans,field(data,"exception","Educational exception",400,true))) throw new InputError(409,"This recording changed during review.");
+          return json(response,200,ncert.detail(lesson));
+        }
+        if(action==="evaluate"&&method==="POST") {
+          role(user,"teacher");
+          if(ncert.observations(lesson)) return json(response,200,ncert.detail(lesson));
+          if(!lesson.transcript) throw new InputError(400,"Save your reviewed original transcript before evaluating.");
+          const enough=(lesson.transcript.match(/\p{L}/gu)?.length??0)>=90;
+          if(!enough) {
+            ncert.storeObservations(user,lesson,{},"Insufficient transcript");
+            return json(response,200,ncert.detail(lesson));
+          }
+          need(gemini,"NCERT transcript evaluation");
+          const key=`${id}:${lesson.revision}`;
+          let job=ncertJobs.get(key);
+          if(!job) {
+            providerBudget(user);
+            job=suggestLessonObservations(lesson.transcript,objectivesFor(lesson.chapter,lesson.objectives),lesson.excerpt).then(result=>{
+              if(ncert.get(user,id)?.revision!==lesson.revision) throw new InputError(409,"The transcript changed during evaluation. Try again.");
+              ncert.storeObservations(user,lesson,result,"Gemini observations");
+            }).finally(()=>{ncertJobs.delete(key);});ncertJobs.set(key,job);
+          }
+          await job;return json(response,200,ncert.detail(lesson));
+        }
+        if(action==="review"&&method==="POST") {
+          role(user,"officer");const data=await fields(request);
+          if(data.confirmed!==true||!ncert.review(user,lesson,field(data,"basis","Report revision",64))) throw new InputError(409,"Confirm you reviewed the current report and its evidence.");
+          return json(response,200,{ok:true});
+        }
+        throw new InputError(404,"NCERT action not found.");
       }
       if (path.startsWith("/api/teaching/")) {
         role(user,"teacher","officer");

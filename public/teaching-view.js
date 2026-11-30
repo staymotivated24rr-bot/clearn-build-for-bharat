@@ -59,6 +59,7 @@ export async function teachingView(root,{account,signal,capabilities,icon,record
   let scope,board,rankingFactor="overall",openLesson;
   root.innerHTML=`<div class="stack"><section class="card"><h2>${officer?"Teaching Intelligence":"Personal teaching report"}</h2>
     <p class="muted">Private, provisional evidence for academic support. Compare only sufficiently similar reports after human review.</p>
+    <a class="btn" href="#ncert">Open NCERT lesson evaluations</a>
     <form class="form-grid" data-ti-form="scope"><label class="field">Class<select name="classLevel">${select(account.classes,account.classes.includes("Class 6")?"Class 6":account.classes[0])}</select></label>
       <label class="field">Subject<select name="subject">${select(capabilities.subjects,"Mathematics")}</select></label>
       <label class="field">From<input type="date" name="from" value="${date(60)}" required></label><label class="field">To<input type="date" name="to" value="${date(0)}" required></label>

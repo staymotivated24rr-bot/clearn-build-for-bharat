@@ -205,7 +205,7 @@ export function teaching(db: DatabaseSync, getLesson: (id:string)=>Lesson|undefi
       .map(row=>({id:String(row.id),category:String(row.category),status:String(row.status),...json<{basis:string; teacher:string; reason:string}>(row.data)}))
       .filter(row=>row.basis===report.basis));
   }
-  return { dashboard, lessonFor, source, marks, recording,
+  return { dashboard, policy, lessonFor, source, marks, recording,
     setPolicy(user:User,config:Policy) {
       db.prepare("INSERT INTO ti_policies VALUES (?,?) ON CONFLICT(school) DO UPDATE SET config=excluded.config").run(user.school,JSON.stringify(config));
       writeAudit(user,"policy","Policy updated",JSON.stringify(config));
