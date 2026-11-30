@@ -71,7 +71,7 @@ const objectives:Objective[]=[
   row("5.2","Formation of new substances",60,62,"Chemical change","A chemical change produces substances with different properties.","Use observations to distinguish a reaction from a change of shape or state."),
   row("5.3","Processes involving chemical change",62,64,"Evidence in rusting and burning","Rusting and burning illustrate chemical change through different observable processes.","Compare evidence of a new substance in one or both processes."),
   row("5.3.1","Formation of rust",62,63,"Rust as a new substance","Rust has different properties from the iron that forms it.","Relate rusting to evidence that a new substance has formed."),
-  row("5.3.2","Burning",63,64,"Combustion","Combustion is a chemical change in which a fuel reacts and releases energy.","Explain why burning differs from melting.",undefined,"Open-flame demonstrations are teacher-controlled."),
+  row("5.3.2","Burning",62,64,"Combustion","Combustion is a chemical change in which a fuel reacts and releases energy.","Explain why burning differs from melting.",undefined,"Open-flame demonstrations are teacher-controlled."),
   row("5.4","Concurrent changes",64,66,"A burning candle","Wax can melt physically while wax vapour burns chemically.","Identify physical and chemical changes in the same familiar event."),
   row("5.5","Permanent and reversible changes",66,66,"Reversibility","Some changes can readily be reversed. Reversibility alone is not a complete test of chemical identity.","Classify examples by reversibility and whether new substances form."),
   row("5.6","Beneficial and undesirable changes",66,67,"Effects of change","A change can be helpful or harmful depending on context.","Compare a useful change and a damaging change and justify each classification."),
@@ -126,7 +126,7 @@ const objectives:Objective[]=[
   row("11.7","Pinhole camera",162,164,"Inverted image","Straight light paths through a small hole can produce an inverted image on a screen.","Trace paths from the top and bottom of an object through a pinhole.",undefined,"Never look directly at the Sun through the device."),
   row("11.8","Uses of mirrors",164,166,"Reflection-based devices","Changing the arrangement of mirrors changes the light paths and the resulting view.","Compare how two devices use reflection for different purposes."),
   row("11.8.1","Periscopes",164,165,"Redirecting a line of sight","Two appropriately arranged mirrors can redirect light around an obstacle.","Explain what each mirror does in a simple periscope."),
-  row("11.8.2","Kaleidoscopes",165,166,"Repeated reflection","Multiple mirror reflections produce repeating patterns.","Connect mirror arrangement with repeated images.",undefined,"Use safe mirror materials under supervision."),
+  row("11.8.2","Kaleidoscopes",164,165,"Repeated reflection","Multiple mirror reflections produce repeating patterns.","Connect mirror arrangement with repeated images.",undefined,"Use safe mirror materials under supervision."),
   row("12.1","Rotation of Earth",170,175,"Day and night","As Earth rotates, different locations move into and out of sunlight.","Use a lit globe to explain the day–night cycle."),
   row("12.2","Revolution of Earth",175,176,"Annual orbit","Earth's revolution around the Sun takes about one year.","Distinguish rotation from orbital motion."),
   row("12.2.1","Changing night sky",176,177,"Seasonal views of stars","The direction visible at night changes as Earth moves around the Sun.","Explain why some stars are visible only in certain parts of the year."),
@@ -137,7 +137,7 @@ const objectives:Objective[]=[
 ];
 
 export const curriculum={title:"Curiosity — Textbook of Science for Grade 7",publisher:"NCERT",grade:7,subject:"Science",
-  edition:"April 2025",reprint:"2026–27",isbn:"978-93-5729-039-5",version:"ncert-curiosity-7-2026-27-v1",
+  edition:"April 2025",reprint:"2026–27",isbn:"978-93-5729-039-5",version:"ncert-curiosity-7-2026-27-v1",referenceRevision:2,
   notice:"Independent curriculum aid based on the listed pages. No NCERT endorsement is claimed.",
   chapters:chapters.map(([title,first,last],index)=>({number:index+1,title,first,last,pdf:`gecu1${String(index+1).padStart(2,"0")}.pdf`,
     objectives:objectives.filter(item=>item.chapter===index+1)}))};
@@ -158,9 +158,15 @@ export function importCurriculum(db:DatabaseSync) {
   db.exec("BEGIN IMMEDIATE");
   let inserted=0;
   try {
-    db.prepare("INSERT OR IGNORE INTO ncert_editions VALUES (?,?)").run(curriculum.version,JSON.stringify({...curriculum,chapters:curriculum.chapters.map(({objectives,...chapter})=>chapter)}));
+    db.prepare(`INSERT INTO ncert_editions VALUES (?,?) ON CONFLICT(version) DO UPDATE SET metadata=excluded.metadata
+      WHERE ncert_editions.metadata<>excluded.metadata`).run(curriculum.version,JSON.stringify({...curriculum,chapters:curriculum.chapters.map(({objectives,...chapter})=>chapter)}));
     const save=db.prepare("INSERT OR IGNORE INTO ncert_objectives VALUES (?,?,?,?)");
-    for(const item of objectives) inserted+=Number(save.run(curriculum.version,item.id,item.chapter,JSON.stringify(item)).changes);
+    const update=db.prepare("UPDATE ncert_objectives SET content=? WHERE edition=? AND id=? AND content<>?");
+    for(const item of objectives) {
+      const content=JSON.stringify(item);
+      if (save.run(curriculum.version,item.id,item.chapter,content).changes) inserted++;
+      else update.run(content,curriculum.version,item.id,content);
+    }
     db.exec("COMMIT");
   }catch(error){db.exec("ROLLBACK");throw error;}
   const count=Number(db.prepare("SELECT count(*) AS count FROM ncert_objectives WHERE edition=?").get(curriculum.version)?.count);

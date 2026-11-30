@@ -28,6 +28,9 @@ test("NCERT import covers 12 verified chapter ranges and is idempotent",()=>{
     assert.ok(curriculum.chapters.every(chapter=>chapter.objectives.every(item=>item.pages[0]>=chapter.first&&item.pages[1]<=chapter.last)));
     assert.deepEqual(Object.fromEntries(objectivesFor(3,circuitObjectives).map(item=>[item.id,item.pages])),
       {"3.2.1":[25,25],"3.2.4":[27,30],"3.2.5":[30,31],"3.2.6":[32,33]});
+    db.prepare("UPDATE ncert_objectives SET content='{}' WHERE id='11.8.2'").run();
+    assert.equal(importCurriculum(db).inserted,0);
+    assert.deepEqual(JSON.parse(String(db.prepare("SELECT content FROM ncert_objectives WHERE id='11.8.2'").get()?.content)).pages,[164,165]);
   }finally{db.close();}
 });
 
@@ -52,6 +55,19 @@ test("lesson anchors, language threshold boundaries, unknown and exemptions are 
   assert.equal(indexed.factors.length,1);
   assert.equal(indexed.factors[0].quote,"The current needs a closed path between both terminals of the working cell.");
   assert.equal(calculateLesson(validateLessonObservations({},"Very short.",objectivesFor(3,circuitObjectives),true),lessonWeights,language(100,0,0)).overall,null);
+  const disputed="The lamp glows with an open switch.";
+  const quoted="A student said that a lamp glows with an open switch.";
+  const padding=" Before we return to that statement, draw a dry cell and a lamp, trace both wires in your diagram, and compare it with the object on the desk.";
+  for(const [original,quote] of [[quoted+padding,quoted],[disputed+padding+" My earlier claim was wrong. A closed circuit is necessary.",disputed]]) {
+    const proof={quote,english:quote,reason:"Model labels this as an error",context:"asserted"};
+    const proposed={findings:[{...proof,objective:"3.2.5",correction:"Use a closed circuit."}],
+      coverage:[{...proof,id:"3.2.5",status:"Contradicted"}],factors:[{...proof,factor:"clarity",anchor:"weak"}]};
+    const review=validateLessonObservations(proposed,original,objectivesFor(3,circuitObjectives),false);
+    assert.equal(review.findings.length,0);
+    assert.equal(review.coverage.find(item=>item.id==="3.2.5")?.status,"Insufficient evidence");
+    assert.equal(review.factors.length,0);
+    assert.equal(calculateLesson(review,lessonWeights,language(100,0,0)).academic,null);
+  }
 });
 
 test("controlled Chapter 3 scenarios produce calculated scores, fair factor arithmetic and deduplicated alerts",async()=>{
@@ -188,6 +204,19 @@ test("NCERT HTTP protects lessons, stores audio and scoped revisions, and preser
     assert.equal((await officer(`${path}/audio`)).headers.get("cache-control"),"private, no-store");
     for(const lang of ["en","te","hi"])assert.equal((await teacher(`${path}/transcribe/${lang}`,"POST").then(r=>r.json())).language,lang);
     assert.equal((await teacher(path).then(r=>r.json())).transcription.words[0].start,0.1);
+    assert.equal((await teacher(`${path}/evaluate`,"POST")).status,409);
+    const verification={audioVersion:clip.version,audioVerification:"confirmed"};
+    assert.equal((await teacher(path,"PUT",{...payload(poor),...verification,audioVersion:"replaced",revision:bad.revision})).status,409);
+    const uncertain=await teacher(path,"PUT",{...payload(poor),...verification,audioVerification:"uncertain",revision:bad.revision}).then(r=>r.json());
+    const withheld=await teacher(`${path}/evaluate`,"POST").then(r=>r.json());
+    assert.equal(withheld.audioTranscriptStatus,"uncertain");assert.equal(withheld.rating,undefined);
+    const requests=(await officer("/api/ncert/dashboard").then(r=>r.json())).alerts.filter((item:{lesson:string})=>item.lesson===bad.id);
+    assert.deepEqual(requests.map((item:{rule:string})=>item.rule),["Transcript review required"]);
+    const pendingAnswer=await officer("/api/ncert/query","POST",{query:"Which lessons require academic review?"}).then(r=>r.json());
+    assert.match(pendingAnswer.evidence.find((item:{lesson:string})=>item.lesson===bad.id)?.text,/ratings withheld/);
+    assert.deepEqual(calls,["en","te","hi"]);
+    const confirmed=await teacher(path,"PUT",{...payload(poor),...verification,revision:uncertain.revision}).then(r=>r.json());
+    assert.equal(confirmed.audioTranscriptStatus,"confirmed");
     assert.equal((await teacher(`${path}/review-audio`,"POST",{})).status,403);
     const reviewed=await officer(`${path}/review-audio`,"POST",{confirmed:true,spans:demoSpans(100,0,0),version:clip.version});
     assert.equal(reviewed.status,200);
@@ -203,13 +232,13 @@ test("NCERT HTTP protects lessons, stores audio and scoped revisions, and preser
     assert.equal((await officer(`/api/ncert/alerts/${alert.id}`,"PUT",{status:"Request evidence"})).status,200);
     const answer=await officer("/api/ncert/query","POST",{query:"Which lessons require academic review?"}).then(r=>r.json());
     assert.ok(answer.evidence.some((item:{lesson:string})=>item.lesson===bad.id));
-    const changed=await teacher(path,"PUT",{...payload(excellent),revision:bad.revision}).then(r=>r.json());
-    assert.equal(changed.revision,2);assert.equal(changed.rating,undefined);
+    const changed=await teacher(path,"PUT",{...payload(excellent),...verification,revision:confirmed.revision}).then(r=>r.json());
+    assert.equal(changed.revision,4);assert.equal(changed.rating,undefined);
     assert.ok(!(await officer("/api/ncert/dashboard").then(r=>r.json())).alerts.some((item:{id:string})=>item.id===alert.id));
     assert.equal((await teacher(`${path}/evaluate`,"POST")).status,200);
     await server.close();server=await listen(createApp(filename,{demo:true}));
     const back=server.client();await back("/api/login","POST",{id:"EDO1001",password:"Demo1234"});
-    const reopened=await back(path).then(r=>r.json());assert.equal(reopened.revision,2);assert.equal(reopened.history.length,2);
+    const reopened=await back(path).then(r=>r.json());assert.equal(reopened.revision,4);assert.equal(reopened.history.length,4);
     assert.equal(reopened.rating.overall,9.8);assert.equal((await back(`${path}/audio`)).status,200);
     await server.close();server=await listen(createApp(filename,{readOnly:true}));
     const judge=server.client();await judge("/api/login","POST",{id:"EDO1001",password:"Demo1234"});

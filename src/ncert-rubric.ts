@@ -3,6 +3,7 @@ import { geminiConfig, generateText } from "./providers.ts";
 import { languageSummary, round, type Span } from "./teaching-rubric.ts";
 
 export const lessonRubricVersion="ncert-lesson-v1";
+export const lessonValidationVersion="ncert-context-v2";
 export const lessonFactors={coverage:"Scheduled syllabus coverage",clarity:"Scientific accuracy and clarity",language:"English usage policy",
   examples:"Practical applications",structure:"Lesson structure"} as const;
 export type LessonFactor=keyof typeof lessonFactors;
@@ -72,10 +73,14 @@ function evidence(value:unknown,transcript:string,segments:Map<string,string>):E
 function asserted(quote:string,transcript:string) {
   const position=transcript.indexOf(quote);
   const before=transcript.slice(Math.max(0,position-70),position).split(/[.!?।]/u).at(-1)??"";
-  const after=transcript.slice(position+quote.length,position+quote.length+100);
-  // A possible correction or question gets no automated misconception finding.
-  return !/[?？]/.test(quote)&&!/^\s*[?？]/.test(after)&&!(/\b(?:myth|someone said|a student said|what if|hypothetical)\b|అపోహ|गलतफहमी/u.test(before.toLowerCase()))&&
-    !/\b(?:false|incorrect|myth|actually|correction|wrong|not true)\b|తప్పు|కాదు|गलत|नहीं\s+है/u.test(after.toLowerCase());
+  const after=transcript.slice(position+quote.length).toLowerCase();
+  const setup=`${before} ${quote}`.toLowerCase();
+  const attributed=/\b(?:myth|what if|hypothetical|suppose|(?:someone|a student|a pupil|my classmate|some people)\s+(?:said|says|asked|wrote|thought))\b|అపోహ|విద్యార్థి.{0,30}అన్న|गलतफहमी|छात्र.{0,30}कहा/u.test(setup);
+  const nearbyCorrection=/\b(?:false|incorrect|myth|actually|correction|wrong|not true)\b|తప్పు|కాదు|गलत|नहीं\s+है/u.test(after.slice(0,100));
+  const laterRetraction=/\b(?:earlier|previous|first|initial)\s+(?:claim|statement|answer|explanation)\b[^.!?।]{0,60}\b(?:wrong|incorrect|false|mistaken|not true)\b/u.test(after);
+  const wrapped=/[“«"]/.test(quote)||/[“«"]\s*$/u.test(before)&&/^\s*[”»"]/u.test(after);
+  // Conservative exclusions keep ambiguous statements available for human inspection.
+  return !/[?？]/.test(quote)&&!/^\s*[?？]/.test(after)&&!attributed&&!wrapped&&!nearbyCorrection&&!laterRetraction;
 }
 
 export function validateLessonObservations(input: unknown, transcript:string,objectives:Objective[],excerpt:boolean):Observations {
@@ -96,8 +101,9 @@ export function validateLessonObservations(input: unknown, transcript:string,obj
   const factors=enough?academicFactors.flatMap(factor=>{
     const found=entries("factors").find(item=>item.factor===factor);
     const item=evidence(found,transcript,segments);
-    if(!item||!found||typeof found.anchor!=="string"||!Object.hasOwn(anchors,found.anchor)||
-      (excerpt&&factor==="structure"&&anchors[found.anchor as Anchor]<6)) return [];
+    if(!item||!found||typeof found.anchor!=="string"||!Object.hasOwn(anchors,found.anchor)) return [];
+    const weak=anchors[found.anchor as Anchor]<6;
+    if(weak&&(excerpt&&factor==="structure"||factor==="clarity"&&!asserted(item.quote,transcript))) return [];
     return [{...item,factor,anchor:found.anchor as Anchor}];
   }):[];
   const seen=new Set<string>();

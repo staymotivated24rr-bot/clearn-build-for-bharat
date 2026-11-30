@@ -2,13 +2,15 @@ import { createHash, randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import type { User } from "./access.ts";
 import { curriculum, objectivesFor, importCurriculum } from "./ncert-curriculum.ts";
-import { calculateLesson, evaluateLanguage, lessonRubricVersion, lessonWeights, scriptEstimate, validateLessonObservations, type Weights } from "./ncert-rubric.ts";
+import { calculateLesson, evaluateLanguage, lessonRubricVersion, lessonValidationVersion, lessonWeights, scriptEstimate, validateLessonObservations, type Weights } from "./ncert-rubric.ts";
 import type { Span } from "./teaching-rubric.ts";
 
 export const ncertClass="Class 7", ncertSubject="Science";
 export type NcertPolicy={weights:Weights;academic:number;priority:number;coverage:number;repeated:number;recognition:number};
 const defaults:NcertPolicy={weights:lessonWeights,academic:6,priority:4,coverage:60,repeated:5,recognition:9};
-type LessonInput={title:string;chapter:number;topic:string;objectives:string[];date:string;minutes:number|null;excerpt:boolean;transcript:string};
+type AudioTranscriptReview={version:string;status:"confirmed"|"uncertain"};
+type LessonInput={title:string;chapter:number;topic:string;objectives:string[];date:string;minutes:number|null;excerpt:boolean;transcript:string;
+  audioTranscriptReview?:AudioTranscriptReview};
 type Lesson=LessonInput&{id:string;school:string;teacher:string;name:string;revision:number;reviewBasis:string|null};
 type Recording={duration:number|null;mime:string;spans:Span[];reviewed:boolean;synthetic:boolean;exception:string;version:string;basis:string};
 const json=<T>(value:unknown):T=>JSON.parse(String(value));
@@ -70,14 +72,19 @@ export function ncertStore(db:DatabaseSync,schoolPolicy:(school:string)=>{enable
     const row=db.prepare(`SELECT data,source FROM ncert_observations WHERE lesson=? AND revision=? AND edition=? AND rubric=?`).get(lesson.id,lesson.revision,curriculum.version,lessonRubricVersion);
     return row?{data:json<unknown>(row.data),source:String(row.source)}:undefined;
   }
+  function transcriptReview(lesson:Lesson,ready=recording(lesson.id)) {
+    if(!ready||ready.synthetic)return "not applicable";
+    return lesson.audioTranscriptReview?.version===ready.version?lesson.audioTranscriptReview.status:"pending";
+  }
   function detail(lesson:Lesson) {
-    const saved=observations(lesson);
     const config=policy(lesson.school);
     const languagePolicy=schoolPolicy(lesson.school);
     const ready=recording(lesson.id);
+    const audioTranscriptStatus=transcriptReview(lesson,ready);
+    const saved=audioTranscriptStatus==="pending"||audioTranscriptStatus==="uncertain"?undefined:observations(lesson);
     const language=evaluateLanguage(ready?.duration!=null?{...ready,duration:ready.duration}:undefined,languagePolicy);
     const refs=objectivesFor(lesson.chapter,lesson.objectives);
-    const basis=digest([lesson.revision,curriculum.version,lessonRubricVersion,config,languagePolicy,ready?.basis]);
+    const basis=digest([lesson.revision,curriculum.version,lessonRubricVersion,lessonValidationVersion,config,languagePolicy,ready?.basis]);
     const cached=saved?db.prepare("SELECT data FROM ncert_calculations WHERE lesson=? AND basis=?").get(lesson.id,basis):undefined;
     type Calculation={review:ReturnType<typeof validateLessonObservations>;rating:ReturnType<typeof calculateLesson>};
     let calculation=cached?json<Calculation>(cached.data):undefined;
@@ -88,7 +95,7 @@ export function ncertStore(db:DatabaseSync,schoolPolicy:(school:string)=>{enable
     }
     const transcription=ready?db.prepare(`SELECT language,transcript,words FROM ncert_asr WHERE lesson=? AND version=? ORDER BY at DESC LIMIT 1`)
       .get(lesson.id,ready.version):undefined;
-    return {...lesson,basis,languagePolicy,recording:ready,language,script:scriptEstimate(lesson.transcript),reviewed:lesson.reviewBasis===basis,
+    return {...lesson,basis,languagePolicy,recording:ready,language,script:scriptEstimate(lesson.transcript),reviewed:lesson.reviewBasis===basis,audioTranscriptStatus,
       transcription:transcription?{language:String(transcription.language),draft:String(transcription.transcript),words:json<unknown[]>(transcription.words)}:undefined,
       source:saved?.source,review:calculation?.review,rating:calculation?.rating,refs,earlier:earlier(lesson),future:future(lesson),
       edition:curriculum.version,rubric:lessonRubricVersion};
@@ -109,7 +116,8 @@ export function ncertStore(db:DatabaseSync,schoolPolicy:(school:string)=>{enable
     const evidenced=new Map<string,string>();
     for (const row of rows) {
       const prior=decode(row), saved=observations(prior);
-      if (!saved) continue;
+      const status=transcriptReview(prior);
+      if (!saved||status==="pending"||status==="uncertain") continue;
       for (const item of validateLessonObservations(saved.data,prior.transcript,objectivesFor(prior.chapter,prior.objectives),prior.excerpt).coverage) {
         if (item.status==="Fully evidenced"&&!evidenced.has(item.id)) evidenced.set(item.id,prior.date);
       }
@@ -118,6 +126,8 @@ export function ncertStore(db:DatabaseSync,schoolPolicy:(school:string)=>{enable
   }
   function rules(report:ReturnType<typeof detail>,config:NcertPolicy,prior:ReturnType<typeof detail>[]) {
     const rating=report.rating;
+    if(report.audioTranscriptStatus==="uncertain")return [{rule:"Transcript review required",threshold:"Material transcription uncertainty",
+      reason:"The teacher flagged the accuracy of the audio transcript. Scores are withheld.",action:"Listen to the original and verify scientific terminology before the teacher confirms a corrected transcript."}];
     if (!rating) return [];
     const alerts:{rule:string;threshold:string;reason:string;action:string}[]=[];
     const add=(rule:string,threshold:string,reason:string,action:string)=>alerts.push({rule,threshold,reason,action});
@@ -196,7 +206,7 @@ export function ncertStore(db:DatabaseSync,schoolPolicy:(school:string)=>{enable
       return get(user,id);
     } catch (error) { db.exec("ROLLBACK");throw error; }
   }
-  return {get,save,board,detail,recording,audio,observations,storeObservations,imported,
+  return {get,save,board,detail,recording,audio,transcriptReview,observations,storeObservations,imported,
     lessonHistory(user:User,id:string) {
       return get(user,id)?db.prepare("SELECT revision,at FROM ncert_revisions WHERE lesson=? ORDER BY revision DESC LIMIT 25").all(id):[];
     },

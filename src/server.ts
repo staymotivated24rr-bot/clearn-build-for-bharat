@@ -350,7 +350,10 @@ export function createApp(filename: string, { demo = false, readOnly = false, se
               for(const objective of item.review?.coverage??[]) if(objective.status!=="Fully evidenced") rows.push({lesson:item.id,
                 text:`${item.title} · ${item.refs.find(ref=>ref.id===objective.id)?.concept} · ${objective.status}`});
             }else if(/below six|below 6|academic review|needs review|require review/.test(query)) {
-              if(item.rating?.academic!=null&&item.rating.academic<(/below (?:six|6)/.test(query)?6:board.config.academic)) {
+              const ratingOnly=/below (?:six|6)/.test(query);
+              if(!ratingOnly&&item.audioTranscriptStatus==="uncertain") {
+                rows.push({lesson:item.id,text:`${item.title} · ${item.name} · Transcript review required · ratings withheld`});
+              }else if(item.rating?.academic!=null&&item.rating.academic<(ratingOnly?6:board.config.academic)) {
                 rows.push({lesson:item.id,text:`${item.title} · ${item.name} · academic ${item.rating.academic}/10 · “${item.review?.factors[0]?.quote??"No factor excerpt"}”`});
               }
             }else {
@@ -377,7 +380,17 @@ export function createApp(filename: string, { demo = false, readOnly = false, se
         if(!action&&method==="PUT") {
           role(user,"teacher");const data=await fields(request);
           if(revision(data)!==lesson.revision) throw new InputError(409,"Refresh this lesson before saving a correction.");
-          const saved=ncert.save(user,ncertInput(data),lesson);
+          const input=ncertInput(data);
+          const status=data.audioVerification;
+          let audioTranscriptReview;
+          if(status!==undefined&&status!=="") {
+            if(status!=="confirmed"&&status!=="uncertain") throw new InputError(400,"Choose a valid transcript review status.");
+            const clip=ncert.recording(id);
+            if(!clip||clip.synthetic||clip.version!==data.audioVersion) throw new InputError(409,"Open the current recording before certifying its transcript.");
+            if(status==="confirmed"&&!input.transcript) throw new InputError(400,"Save the transcript you checked against the original audio.");
+            audioTranscriptReview={version:clip.version,status} as const;
+          }
+          const saved=ncert.save(user,{...input,audioTranscriptReview},lesson);
           if(!saved) throw new InputError(409,"The lesson changed while saving.");
           return json(response,200,ncert.detail(saved));
         }
@@ -414,6 +427,9 @@ export function createApp(filename: string, { demo = false, readOnly = false, se
         }
         if(action==="evaluate"&&method==="POST") {
           role(user,"teacher");
+          const audioStatus=ncert.transcriptReview(lesson);
+          if(audioStatus==="uncertain") return json(response,200,ncert.detail(lesson));
+          if(audioStatus==="pending") throw new InputError(409,"Check the transcript against the original audio before generating a rating. Flag material uncertainty to request human review.");
           if(ncert.observations(lesson)) return json(response,200,ncert.detail(lesson));
           if(!lesson.transcript) throw new InputError(400,"Save your reviewed original transcript before evaluating.");
           const enough=(lesson.transcript.match(/\p{L}/gu)?.length??0)>=90;

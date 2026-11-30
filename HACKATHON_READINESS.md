@@ -1,5 +1,20 @@
 # CLEARN submission readiness
 
+## Final candidate · 30 November 2026, IST
+
+The final local candidate follows `d73fb9e` on `clearn-ncert-evaluation`. It preserves `be150fc`, `5f0651c`, `281a947`, `822bcc0` and `5b2ff4a` as recovery points. Public `main` remains at `281a947` and is an ancestor of this candidate. [Exact publication manifest](PUBLICATION_MANIFEST.md)
+
+- [x] Passed all 16 automated tests and rendered Chrome checks for the four roles, classroom workflows, multilingual communication, and NCERT evaluation and review.
+- [x] Verified all 12 chapters and 95 independently written learning objectives, corrected two source reference ranges, and checked repeat import and database preservation.
+- [x] Started clean Compose without keys or an environment file. All four seeded demo accounts worked, and the restricted judge preview logged zero provider requests.
+- [x] Audited all 60 intended publication paths and local Git history. The original textbook and design files, local databases and development artifacts are excluded. The release contains 5,135 nonblank, non-comment runtime source lines.
+- [x] Recorded the bounded live findings. The 0.36-point academic score spread met the small pilot target. Telugu and Hindi technical speech recognition missed some polarity terms, and one English-to-Telugu parent-translation probe was rejected. Review original audio and transcripts before relying on a rating. Automatic mixed-language speech recognition and native-speaker accuracy remain unverified.
+- [x] Documented provisional ratings and officer review, the separation of academic quality and school language policy, and a walkthrough using fictional data. [Verification report](VERIFICATION.md#final-local-release-verification--30-november-2026-ist) · [Judge walkthrough](README.md#final-judge-walkthrough)
+- [ ] Obtain explicit approval before publishing the final candidate. After approval, verify anonymous access to the published commit and clean startup from a fresh clone.
+- [ ] Submit the hackathon entry only after separate authorisation.
+
+## Phase 4.3 recovery checkpoint
+
 **30 November 2026, IST.** The local Phase 4.3 branch adds the NCERT Class 7 Science library, lesson-level evidence and officer review. All 16 tests and the clean key-free Docker workflow passed. The first live comparison required exact segment-ID grounding. The rerun had a 0.36-point academic spread for equivalent language variants. Live Telugu and Hindi technical word recognition still requires human correction, and automatic mixed-audio recognition remains unverified. The `be150fc` Teaching Intelligence checkpoint is the local fallback, and `281a947` is the public fallback. [Phase 4.3 verification](VERIFICATION.md#phase-43-ncert-evaluation--30-november-2026-ist)
 
 ## Teaching Intelligence checkpoint
@@ -14,7 +29,7 @@
 
 **29 November 2026, IST.** The candidate passed the local, key-free judge simulation. Its application files matched `5b2ff4a`, preserved locally under `phase5-verified`. At this checkpoint, GitHub publication and verification from an anonymous clone were pending.
 
-## Final release decision
+## Phase 5 historical release decision
 
 | Gate | Status |
 | --- | --- |

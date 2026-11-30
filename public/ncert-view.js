@@ -23,7 +23,9 @@ function reportMarkup(report,chapter) {
   const {language,rating,review}=report;
   return `<p class="muted">${escape(report.name)} · Class 7 Science · ${escape(report.date)} · ${escape(report.topic)} · Revision ${report.revision}</p>
     <p>${escape(chapter.title)} · ${report.minutes??"Unknown"} minutes · ${report.excerpt?"Excerpt":"Full transcript"} · ${report.reviewed?"Evidence inspected by officer":"Pending human review"}</p>
-    ${report.source?`<p class="record-note">${escape(report.source)} · ${escape(report.rubric)}</p>`:'<p class="empty">This revision has no evaluation yet.</p>'}
+    ${report.audioTranscriptStatus==="uncertain"?'<p class="record-note">Ratings withheld. A human must verify the uncertain transcript against the original recording.</p>':
+      report.audioTranscriptStatus==="pending"?'<p class="record-note">Ratings withheld until the teacher checks the transcript against this recording.</p>':
+        report.source?`<p class="record-note">${escape(report.source)} · ${escape(report.rubric)}</p>`:'<p class="empty">This revision has no evaluation yet.</p>'}
     <dl class="ncert-scores"><div><dt>Academic quality</dt><dd>${score(rating?.academic)}</dd></div><div><dt>English policy</dt><dd>${score(language.score)}</dd></div>
       <div><dt>Combined provisional rating</dt><dd>${score(rating?.overall)}</dd></div></dl>
     <h3>Language Analysis</h3><p>${escape(language.status)} · ${escape(language.method)} · Proposed target ${report.languagePolicy.target}% English</p>
@@ -74,6 +76,9 @@ export async function ncertView(root,{account,signal,capabilities,icon,recorderM
       <label class="field">Actual lesson minutes, if known<input name="minutes" type="number" min="1" max="240"></label>
       <label class="ncert-check"><input type="checkbox" name="excerpt">The available lesson is an excerpt</label>
       <div class="wide" data-ncert-objectives></div><label class="field wide">Reviewed original-language transcript<textarea name="transcript" maxlength="12000" rows="6"></textarea></label>
+      <label class="field wide" data-ncert-audio-review hidden>Audio transcript verification<select name="audioVerification" disabled>
+        <option value="">Pending comparison with the original audio</option><option value="confirmed">I checked the transcript against the original audio</option>
+        <option value="uncertain">Scientific wording is uncertain · request review</option></select></label>
       <label class="field wide">Upload plain-text transcript<input type="file" accept=".txt,text/plain" data-ncert-text></label>
       <div class="row wide"><button class="btn" name="intent" value="save" type="submit">Save lesson plan or correction</button>
       <button class="btn primary" name="intent" value="evaluate" type="submit">Generate lesson evaluation</button>
@@ -134,11 +139,20 @@ export async function ncertView(root,{account,signal,capabilities,icon,recorderM
       <button class="btn primary" type="submit">Save lesson rules</button></form>`}`;
   }
   async function load() { board=await api(`/api/ncert/dashboard${filters}`,{signal});if(!signal.aborted)draw(); }
+  function syncAudioVerification(report) {
+    if(!plan)return;
+    const select=plan.elements.audioVerification;
+    const available=report?.recording&&!report.recording.synthetic;
+    $("[data-ncert-audio-review]",plan).hidden=!available;
+    select.disabled=!available;
+    select.value=available&&["confirmed","uncertain"].includes(report.audioTranscriptStatus)?report.audioTranscriptStatus:"";
+  }
   async function show(id,focus=true,fill=false) {
     if(fill&&current?.id!==id)resetAudioSelection();
     const report=await api(`/api/ncert/lessons/${id}`,{signal});
     if(signal.aborted)return;
     current=report;
+    syncAudioVerification(report);
     if(plan&&fill) {
       for(const key of ["title","date","chapter","minutes","transcript"]) plan.elements[key].value=report[key]??"";
       plan.elements.excerpt.checked=report.excerpt;objectives(report.objectives,report.topic);
@@ -157,18 +171,21 @@ export async function ncertView(root,{account,signal,capabilities,icon,recorderM
   async function savePlan() {
     const data=new FormData(plan), values=Object.fromEntries(data);
     const saved=await api(current?`/api/ncert/lessons/${current.id}`:"/api/ncert/lessons",{...post(current?"PUT":"POST",{
-      ...values,chapter:Number(values.chapter),minutes:values.minutes?Number(values.minutes):null,excerpt:values.excerpt==="on",objectives:data.getAll("objective"),revision:current?.revision}),signal});
+      ...values,chapter:Number(values.chapter),minutes:values.minutes?Number(values.minutes):null,excerpt:values.excerpt==="on",objectives:data.getAll("objective"),
+      revision:current?.revision,audioVersion:current?.recording?.version}),signal});
     current=saved;return saved.id;
   }
   if(plan){
     objectives();
     plan.elements.chapter.addEventListener("change",()=>objectives(),{signal});
     plan.elements.topic.addEventListener("change",()=>objectives([],plan.elements.topic.value),{signal});
+    const recheckAudio=()=>{if(plan.elements.audioVerification.value==="confirmed")plan.elements.audioVerification.value="";};
+    plan.elements.transcript.addEventListener("input",recheckAudio,{signal});
     $("[data-ncert-text]",plan).addEventListener("change",async event=>{
       const file=event.target.files[0];if(!file)return;
       if(file.size>48000||!file.name.toLowerCase().endsWith(".txt")){setStatus(notice,"Use a UTF-8 .txt transcript under 48 KB.",true);return;}
       const value=await file.text();if(/\0|\uFFFD/u.test(value)||value.length>12000){setStatus(notice,"Use valid UTF-8 text of no more than 12,000 characters.",true);return;}
-      plan.elements.transcript.value=value;
+      plan.elements.transcript.value=value;recheckAudio();
     },{signal});
     const box=$(".record-box",audio);
     $("[data-transcribe]",box).hidden=true;
@@ -182,13 +199,14 @@ export async function ncertView(root,{account,signal,capabilities,icon,recorderM
     button.disabled=true;
     try {
       if(button.dataset.ncertOpen) await show(button.dataset.ncertOpen,true,true);
-      else if(button.hasAttribute("data-ncert-new")){resetAudioSelection();current=undefined;plan.reset();objectives();panel.hidden=true;panel.innerHTML="";plan.elements.title.focus();}
+      else if(button.hasAttribute("data-ncert-new")){resetAudioSelection();current=undefined;plan.reset();syncAudioVerification();objectives();panel.hidden=true;panel.innerHTML="";plan.elements.title.focus();}
       else {
         if(!current||!current.recording) throw Error("Save the original recording first.");
         if(audio.elements.language.value==="mixed") throw Error("Listen and enter the mixed-language original transcript manually.");
         setStatus(notice,"Transcribing selected spoken language…");
         const reply=await api(`/api/ncert/lessons/${current.id}/transcribe/${audio.elements.language.value}`,{method:"POST",signal});
-        plan.elements.transcript.value=reply.transcript;await show(current.id,false);plan.elements.transcript.focus();setStatus(notice,"Review and save the original-language transcript.");
+        plan.elements.transcript.value=reply.transcript;await show(current.id,false);plan.elements.audioVerification.value="";
+        plan.elements.transcript.focus();setStatus(notice,"Review and save the original-language transcript.");
       }
     }catch(error){if(!signal.aborted)setStatus(notice,error.message,true);}finally{button.disabled=false;}
   },{signal});
