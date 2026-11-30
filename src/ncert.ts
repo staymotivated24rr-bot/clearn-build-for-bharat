@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import type { User } from "./access.ts";
 import { curriculum, objectivesFor, importCurriculum } from "./ncert-curriculum.ts";
+import { estimateTranscriptLanguage, transcriptLanguageVersion } from "./ncert-language.ts";
 import { calculateLesson, evaluateLanguage, lessonRubricVersion, lessonValidationVersion, lessonWeights, scriptEstimate, validateLessonObservations, type Weights } from "./ncert-rubric.ts";
 import type { Span } from "./teaching-rubric.ts";
 
@@ -33,6 +34,8 @@ export function ncertStore(db:DatabaseSync,schoolPolicy:(school:string)=>{enable
       edition TEXT NOT NULL,rubric TEXT NOT NULL, source TEXT NOT NULL, data TEXT NOT NULL, PRIMARY KEY(lesson,revision,edition,rubric)) STRICT;
     CREATE TABLE IF NOT EXISTS ncert_calculations(lesson TEXT NOT NULL REFERENCES ncert_lessons(id),basis TEXT NOT NULL,
       data TEXT NOT NULL, PRIMARY KEY(lesson,basis)) STRICT;
+    CREATE TABLE IF NOT EXISTS ncert_transcript_language(lesson TEXT NOT NULL REFERENCES ncert_lessons(id),basis TEXT NOT NULL,
+      labels TEXT NOT NULL, PRIMARY KEY(lesson,basis)) STRICT;
     CREATE TABLE IF NOT EXISTS ncert_policies(school TEXT PRIMARY KEY REFERENCES schools(id),config TEXT NOT NULL) STRICT;
     CREATE TABLE IF NOT EXISTS ncert_alerts(id TEXT PRIMARY KEY,lesson TEXT NOT NULL REFERENCES ncert_lessons(id),revision INTEGER NOT NULL,
       rule TEXT NOT NULL,basis TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'New') STRICT;
@@ -76,13 +79,24 @@ export function ncertStore(db:DatabaseSync,schoolPolicy:(school:string)=>{enable
     if(!ready||ready.synthetic)return "not applicable";
     return lesson.audioTranscriptReview?.version===ready.version?lesson.audioTranscriptReview.status:"pending";
   }
+  const languageBasis=(lesson:Lesson)=>digest([transcriptLanguageVersion,lesson.transcript]);
+  type WordLabels=NonNullable<Parameters<typeof estimateTranscriptLanguage>[1]>;
+  function languageLabels(lesson:Lesson) {
+    const row=db.prepare("SELECT labels FROM ncert_transcript_language WHERE lesson=? AND basis=?").get(lesson.id,languageBasis(lesson));
+    return row?json<WordLabels>(row.labels):undefined;
+  }
+  function audioLanguage(ready:Recording|undefined,languagePolicy:{enabled:boolean;target:number}) {
+    return evaluateLanguage(ready?.duration!=null?{...ready,duration:ready.duration}:undefined,languagePolicy);
+  }
   function detail(lesson:Lesson) {
     const config=policy(lesson.school);
     const languagePolicy=schoolPolicy(lesson.school);
     const ready=recording(lesson.id);
     const audioTranscriptStatus=transcriptReview(lesson,ready);
     const saved=audioTranscriptStatus==="pending"||audioTranscriptStatus==="uncertain"?undefined:observations(lesson);
-    const language=evaluateLanguage(ready?.duration!=null?{...ready,duration:ready.duration}:undefined,languagePolicy);
+    const language=audioLanguage(ready,languagePolicy);
+    const estimatedLanguage=lesson.transcript&&audioTranscriptStatus!=="pending"&&audioTranscriptStatus!=="uncertain"&&language.score===null
+      ? estimateTranscriptLanguage(lesson.transcript,languageLabels(lesson),languagePolicy,!!language.exception) : undefined;
     const refs=objectivesFor(lesson.chapter,lesson.objectives);
     const basis=digest([lesson.revision,curriculum.version,lessonRubricVersion,lessonValidationVersion,config,languagePolicy,ready?.basis]);
     const cached=saved?db.prepare("SELECT data FROM ncert_calculations WHERE lesson=? AND basis=?").get(lesson.id,basis):undefined;
@@ -95,7 +109,10 @@ export function ncertStore(db:DatabaseSync,schoolPolicy:(school:string)=>{enable
     }
     const transcription=ready?db.prepare(`SELECT language,transcript,words FROM ncert_asr WHERE lesson=? AND version=? ORDER BY at DESC LIMIT 1`)
       .get(lesson.id,ready.version):undefined;
-    return {...lesson,basis,languagePolicy,recording:ready,language,script:scriptEstimate(lesson.transcript),reviewed:lesson.reviewBasis===basis,audioTranscriptStatus,
+    const estimatedOverall=estimatedLanguage?.score!=null&&calculation?.rating.overall===null
+      ? calculateLesson(calculation.review,config.weights,estimatedLanguage).overall : null;
+    return {...lesson,basis,languagePolicy,recording:ready,language,estimatedLanguage,estimatedOverall,
+      script:scriptEstimate(lesson.transcript),reviewed:lesson.reviewBasis===basis,audioTranscriptStatus,
       transcription:transcription?{language:String(transcription.language),draft:String(transcription.transcript),words:json<unknown[]>(transcription.words)}:undefined,
       source:saved?.source,review:calculation?.review,rating:calculation?.rating,refs,earlier:earlier(lesson),future:future(lesson),
       edition:curriculum.version,rubric:lessonRubricVersion};
@@ -134,11 +151,13 @@ export function ncertStore(db:DatabaseSync,schoolPolicy:(school:string)=>{enable
     const academic=rating.academic,overall=rating.overall;
     if (academic===null) add("Insufficient evidence","Required evidence unavailable","The academic rating was withheld.","Request a complete, reviewed transcript and exact evidence.");
     if (academic!==null&&academic<config.academic) {
-      const priority=academic<config.priority&&(overall===null||overall<config.priority);
+      const priority=academic<config.priority;
       add(priority?"Priority human review":"Academic review",priority?`Below ${config.priority}/10`:`Below ${config.academic}/10`,
         `Academic quality ${academic}/10${overall===null?"":` · combined rating ${overall}/10`}.`,"Inspect lesson context and decide whether supportive coaching is appropriate.");
     }
     if (report.language.status==="Below target") add("Language policy review",`${report.languagePolicy.target}% English`,"Reviewed intervals are below the proposed school target.","Review the recording context and educational exceptions.");
+    if (report.estimatedLanguage?.status==="Estimated below target") add("Language policy verification request",`${report.languagePolicy.target}% English`,
+      `The original transcript estimate is ${report.estimatedLanguage.composition.en}% English by word count.`,"Verify against original teacher speech and check educational exceptions before drawing a policy conclusion.");
     if (rating.coverage.sufficient&&rating.coverage.percentage!<config.coverage) add("Curriculum evidence review",`${config.coverage}% scheduled coverage`,
       `${rating.coverage.percentage}% of applicable scheduled coverage points were evidenced.`,"Compare scheduled objectives with the transcript and seek additional evidence.");
     if (report.review?.findings.length) add("Scientific accuracy review","Potential significant inaccuracy","The report cites an asserted statement for review.","Have a science reviewer listen or read the surrounding context and verify the suggested correction.");
@@ -168,9 +187,10 @@ export function ncertStore(db:DatabaseSync,schoolPolicy:(school:string)=>{enable
         status=CASE WHEN ncert_alerts.basis=excluded.basis THEN ncert_alerts.status ELSE 'New' END,basis=excluded.basis`).run(id,report.id,report.revision,alert.rule,report.basis);
       const status=String(db.prepare("SELECT status FROM ncert_alerts WHERE id=?").get(id)?.status);
       const evidence=alert.rule==="Scientific accuracy review"?report.review?.findings:report.review?.factors;
+      const method=alert.rule==="Language policy verification request"?report.estimatedLanguage?.method:report.language.method;
       return {...alert,id,status,lesson:report.id,teacher:report.name,chapter:report.chapter,topic:report.topic,date:report.date,
         overall:report.rating?.overall,academic:report.rating?.academic,evidence:evidence?.slice(0,3)??[],refs:report.refs,
-        limitations:`${report.language.method}. Transcript and curriculum findings remain provisional.`,reviewed:report.reviewed};
+        limitations:`${method}. Transcript and curriculum findings remain provisional.`,reviewed:report.reviewed};
     })):[];
     const chapterCoverage=curriculum.chapters.map(chapter=>{
       const matches=reports.filter(report=>report.chapter===chapter.number);
@@ -207,6 +227,12 @@ export function ncertStore(db:DatabaseSync,schoolPolicy:(school:string)=>{enable
     } catch (error) { db.exec("ROLLBACK");throw error; }
   }
   return {get,save,board,detail,recording,audio,transcriptReview,observations,storeObservations,imported,
+    needsLanguageEstimate(lesson:Lesson) {
+      return audioLanguage(recording(lesson.id),schoolPolicy(lesson.school)).score===null&&!languageLabels(lesson);
+    },
+    storeLanguageEstimate(lesson:Lesson,labels:WordLabels) {
+      db.prepare("INSERT OR IGNORE INTO ncert_transcript_language VALUES (?,?,?)").run(lesson.id,languageBasis(lesson),JSON.stringify(labels));
+    },
     lessonHistory(user:User,id:string) {
       return get(user,id)?db.prepare("SELECT revision,at FROM ncert_revisions WHERE lesson=? ORDER BY revision DESC LIMIT 25").all(id):[];
     },

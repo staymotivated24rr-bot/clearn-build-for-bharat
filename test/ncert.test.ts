@@ -8,6 +8,7 @@ import test from "node:test";
 import { createApp } from "../src/server.ts";
 import { curriculum, importCurriculum, objectivesFor } from "../src/ncert-curriculum.ts";
 import { circuitObjectives, controlledObservations, demoSpans, equivalentLesson, fairnessVersions, lessonCases } from "../src/ncert-demo.ts";
+import { estimateTranscriptLanguage, transcriptWords, validateWordLabels } from "../src/ncert-language.ts";
 import { calculateLesson, evaluateLanguage, lessonWeights, validWeights, validateLessonObservations } from "../src/ncert-rubric.ts";
 import { openStore } from "../src/db.ts";
 import { ncertStore } from "../src/ncert.ts";
@@ -32,6 +33,35 @@ test("NCERT import covers 12 verified chapter ranges and is idempotent",()=>{
     assert.equal(importCurriculum(db).inserted,0);
     assert.deepEqual(JSON.parse(String(db.prepare("SELECT content FROM ncert_objectives WHERE id='11.8.2'").get()?.content)).pages,[164,165]);
   }finally{db.close();}
+});
+
+test("transcript estimates count validated words and respect uncertainty, thresholds and exceptions",()=>{
+  function distribution(en:number,te:number,hi:number,unknown:number,exempt=false) {
+    const groups=[{word:"circuit",language:"en",count:en},{word:"కణం",language:"te",count:te},
+      {word:"धारा",language:"hi",count:hi},{word:"नाम",language:"unknown",count:unknown}];
+    const words:string[]=[], ranges=[];
+    for(const group of groups) if(group.count) {
+      ranges.push({start:words.length+1,end:words.length+group.count,language:group.language});
+      words.push(...Array<string>(group.count).fill(group.word));
+    }
+    const result=estimateTranscriptLanguage(words.join(" "),validateWordLabels(words,{ranges}),policy,exempt);
+    assert.deepEqual(result.composition,{en,te,hi,unknown});
+    return result;
+  }
+  for(const [en,te,hi] of [[100,0,0],[0,100,0],[0,0,100],[70,20,10],[60,20,20],[59,21,20]]) {
+    assert.equal(distribution(en,te,hi,0).status,en>=60?"Estimated met":"Estimated below target");
+  }
+  assert.equal(distribution(59,20,10,11).status,"Estimated uncertain");
+  assert.equal(distribution(45,50,0,5).score,7.5);
+  assert.equal(distribution(50,10,0,40).status,"Insufficient evidence");
+  assert.equal(distribution(20,50,30,0,true).status,"Exempt");
+  const words=transcriptWords("switch moosina taruvata band hone par Xyz विज्ञान కణం don't 1.5");
+  assert.equal(words.length,10);
+  const ranges=[{start:1,end:1,language:"en"},{start:2,end:3,language:"te"},{start:4,end:6,language:"hi"},
+    {start:9,end:9,language:"en"}];
+  assert.deepEqual(validateWordLabels(words,{ranges}),["en","te","te","hi","hi","hi","unknown","unknown","unknown","unknown"]);
+  assert.equal(validateWordLabels(words,{ranges:[...ranges,{start:9,end:10,language:"en"}]}),undefined);
+  assert.deepEqual(estimateTranscriptLanguage(words.join(" "),undefined,policy,false).composition,{en:0,te:10,hi:0,unknown:90});
 });
 
 test("lesson anchors, language threshold boundaries, unknown and exemptions are deterministic",()=>{
@@ -166,13 +196,20 @@ test("NCERT HTTP protects lessons, stores audio and scoped revisions, and preser
     if(url==="https://api.cartesia.ai/stt"){
       const form=init?.body as FormData,lang=String(form.get("language"));calls.push(lang);
       assert.equal(form.get("timestamp_granularities[]"),"word");
-      return Response.json({text:equivalentLesson([lang as "te"]).join(" "),words:[{word:"fixture",start:0.1,end:0.5}]});
+      return Response.json({text:equivalentLesson([lang as "te"]).join(" "),
+        ...(lang==="hi"?{}:{words:[{word:"fixture",start:0.1,end:0.5}]})});
     }
     assert.match(url,/generativelanguage\.googleapis\.com\/.*:generateContent/);
-    calls.push("gemini");
     const body=JSON.parse(String(init?.body));
-    const data=JSON.parse(body.contents[0].parts[0].text);assert.equal(data.objectives.length,4);
-    const fixture=data.segments.some((item:{text:string})=>item.text===poor.sentences[0])?poor:excellent;
+    const data=JSON.parse(body.contents[0].parts[0].text);
+    if(Array.isArray(data.words)) {
+      calls.push("language");
+      const language=/\p{Script=Telugu}/u.test(data.original)?"te":"en";
+      return Response.json({candidates:[{finishReason:"STOP",content:{parts:[{text:JSON.stringify({ranges:[{start:1,end:data.words.length,language}]})}]}}]});
+    }
+    calls.push("gemini");assert.equal(data.objectives.length,4);
+    const fixture=/\p{Script=Telugu}/u.test(data.segments[0].text)?{...excellent,sentences:equivalentLesson(["te"])}:
+      data.segments.some((item:{text:string})=>item.text===poor.sentences[0])?poor:excellent;
     const observations=controlledObservations(fixture.sentences,fixture.quality);
     return Response.json({candidates:[{finishReason:"STOP",content:{parts:[{text:JSON.stringify(observations)}]}}]});
   });
@@ -202,8 +239,12 @@ test("NCERT HTTP protects lessons, stores audio and scoped revisions, and preser
     assert.equal(saved.status,201);const clip=(await saved.json()).recording;
     assert.equal((await outside(`${path}/audio`)).status,404);
     assert.equal((await officer(`${path}/audio`)).headers.get("cache-control"),"private, no-store");
-    for(const lang of ["en","te","hi"])assert.equal((await teacher(`${path}/transcribe/${lang}`,"POST").then(r=>r.json())).language,lang);
-    assert.equal((await teacher(path).then(r=>r.json())).transcription.words[0].start,0.1);
+    for(const lang of ["en","te","hi"]){
+      const draft=await teacher(`${path}/transcribe/${lang}`,"POST").then(r=>r.json());
+      assert.equal(draft.language,lang);
+      assert.deepEqual(draft.words,lang==="hi"?[]:[{word:"fixture",start:0.1,end:0.5}]);
+    }
+    assert.equal((await teacher(path).then(r=>r.json())).language.classifiedSeconds,0);
     assert.equal((await teacher(`${path}/evaluate`,"POST")).status,409);
     const verification={audioVersion:clip.version,audioVerification:"confirmed"};
     assert.equal((await teacher(path,"PUT",{...payload(poor),...verification,audioVersion:"replaced",revision:bad.revision})).status,409);
@@ -218,14 +259,36 @@ test("NCERT HTTP protects lessons, stores audio and scoped revisions, and preser
     const confirmed=await teacher(path,"PUT",{...payload(poor),...verification,revision:uncertain.revision}).then(r=>r.json());
     assert.equal(confirmed.audioTranscriptStatus,"confirmed");
     assert.equal((await teacher(`${path}/review-audio`,"POST",{})).status,403);
-    const reviewed=await officer(`${path}/review-audio`,"POST",{confirmed:true,spans:demoSpans(100,0,0),version:clip.version});
+    const reviewAudio=(en:number,te:number,exception="")=>officer(`${path}/review-audio`,"POST",{confirmed:true,spans:demoSpans(en,te,0),version:clip.version,exception});
+    const reviewed=await reviewAudio(100,0);
     assert.equal(reviewed.status,200);
     const goodResult=await teacher(`/api/ncert/lessons/${good.id}/evaluate`,"POST").then(r=>r.json());
     const badResult=await teacher(`${path}/evaluate`,"POST").then(r=>r.json());
     assert.ok(goodResult.rating.academic>badResult.rating.academic);
     assert.equal(goodResult.rating.overall,null);assert.ok(badResult.rating.overall<4);
+    assert.equal(goodResult.estimatedOverall,9.8);assert.equal(goodResult.estimatedLanguage.status,"Estimated met");
+    assert.equal(goodResult.language.classifiedSeconds,0);
+    const corrected=await reviewAudio(20,80).then(r=>r.json());
+    assert.equal(corrected.language.status,"Below target");
+    assert.ok((await officer("/api/ncert/dashboard").then(r=>r.json())).alerts.some((item:{lesson:string;rule:string})=>item.lesson===bad.id&&item.rule==="Language policy review"));
+    const exception=await reviewAudio(20,80,"Approved bilingual explanation").then(r=>r.json());
+    assert.equal(exception.language.status,"Exempt");assert.equal(exception.estimatedOverall,null);
+    assert.equal((await reviewAudio(100,0)).status,200);
+    await teacher(`/api/ncert/lessons/${good.id}/evaluate`,"POST");
     assert.equal((await teacher(`${path}/evaluate`,"POST")).status,200);
-    assert.deepEqual(calls,["en","te","hi","gemini","gemini"]);
+    assert.deepEqual(calls,["en","te","hi","gemini","language","gemini"]);
+    const telugu=await teacher("/api/ncert/lessons","POST",{...payload(excellent),title:"Telugu transcript estimate",transcript:equivalentLesson(["te"]).join(" ")}).then(r=>r.json());
+    const teluguPath=`/api/ncert/lessons/${telugu.id}`;
+    const estimated=await teacher(`${teluguPath}/evaluate`,"POST").then(r=>r.json());
+    assert.equal(estimated.estimatedLanguage.status,"Estimated below target");
+    assert.equal(estimated.rating.academic,goodResult.rating.academic);
+    async function languageAlerts(){
+      const board=await officer("/api/ncert/dashboard").then(r=>r.json());
+      return board.alerts.filter((item:{lesson:string;rule:string})=>item.lesson===telugu.id&&item.rule.startsWith("Language policy"));
+    }
+    const requestsForTelugu=await languageAlerts();
+    assert.deepEqual(requestsForTelugu.map((item:{rule:string})=>item.rule),["Language policy verification request"]);
+    assert.equal((await languageAlerts())[0].id,requestsForTelugu[0].id);
     const board=await officer("/api/ncert/dashboard").then(r=>r.json());
     const alert=board.alerts.find((item:{lesson:string;rule:string})=>item.lesson===bad.id&&item.rule==="Scientific accuracy review");
     assert.ok(alert);
@@ -240,10 +303,11 @@ test("NCERT HTTP protects lessons, stores audio and scoped revisions, and preser
     const back=server.client();await back("/api/login","POST",{id:"EDO1001",password:"Demo1234"});
     const reopened=await back(path).then(r=>r.json());assert.equal(reopened.revision,4);assert.equal(reopened.history.length,4);
     assert.equal(reopened.rating.overall,9.8);assert.equal((await back(`${path}/audio`)).status,200);
+    assert.equal((await back(teluguPath).then(r=>r.json())).estimatedLanguage.status,"Estimated below target");
     await server.close();server=await listen(createApp(filename,{readOnly:true}));
     const judge=server.client();await judge("/api/login","POST",{id:"EDO1001",password:"Demo1234"});
     assert.equal((await judge(path)).status,404);assert.equal((await judge("/api/ncert/dashboard").then(r=>r.json())).reports.length,7);
     assert.equal((await judge("/api/ncert/policy","PUT",{})).status,403);
-    assert.equal(calls.length,6);
+    assert.equal(calls.length,9);
   }finally{await server.close();await rm(folder,{recursive:true,force:true});}
 });

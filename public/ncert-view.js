@@ -20,20 +20,24 @@ function objectiveList(chapter,selected=[],section="Multiple sections",editable=
 }
 
 function reportMarkup(report,chapter) {
-  const {language,rating,review}=report;
+  const {language,estimatedLanguage,rating,review}=report;
+  const distribution=value=>`English ${percent(value.en)} · Telugu ${percent(value.te)} · Hindi ${percent(value.hi)} · Unknown ${percent(value.unknown)}`;
   return `<p class="muted">${escape(report.name)} · Class 7 Science · ${escape(report.date)} · ${escape(report.topic)} · Revision ${report.revision}</p>
     <p>${escape(chapter.title)} · ${report.minutes??"Unknown"} minutes · ${report.excerpt?"Excerpt":"Full transcript"} · ${report.reviewed?"Evidence inspected by officer":"Pending human review"}</p>
     ${report.audioTranscriptStatus==="uncertain"?'<p class="record-note">Ratings withheld. A human must verify the uncertain transcript against the original recording.</p>':
       report.audioTranscriptStatus==="pending"?'<p class="record-note">Ratings withheld until the teacher checks the transcript against this recording.</p>':
         report.source?`<p class="record-note">${escape(report.source)} · ${escape(report.rubric)}</p>`:'<p class="empty">This revision has no evaluation yet.</p>'}
-    <dl class="ncert-scores"><div><dt>Academic quality</dt><dd>${score(rating?.academic)}</dd></div><div><dt>English policy</dt><dd>${score(language.score)}</dd></div>
-      <div><dt>Combined provisional rating</dt><dd>${score(rating?.overall)}</dd></div></dl>
+    <dl class="ncert-scores"><div><dt>Academic quality</dt><dd>${score(rating?.academic)}</dd></div><div><dt>Reviewed English policy</dt><dd>${score(language.score)}</dd></div>
+      <div><dt>Combined provisional rating · reviewed policy</dt><dd>${score(rating?.overall)}</dd></div></dl>
     <h3>Language Analysis</h3><p>${escape(language.status)} · ${escape(language.method)} · Proposed target ${report.languagePolicy.target}% English</p>
-    <p class="muted">English ${percent(language.composition.en)} · Telugu ${percent(language.composition.te)} · Hindi ${percent(language.composition.hi)} · Unknown ${percent(language.composition.unknown)}.
-    ${language.classifiedSeconds}s classified · ${language.coverage}% evidence coverage · ${language.excluded}s excluded.</p>
+    ${language.reviewed?`<p class="muted">${distribution(language.composition)}. ${language.classifiedSeconds}s classified · ${language.coverage}% evidence coverage · ${language.excluded}s excluded · Reviewer confirmed.</p>`:""}
     ${language.englishBounds?`<p>Possible English usage ${language.englishBounds[0]}–${language.englishBounds[1]}%.</p>`:""}
     ${language.exception?`<p>Educational exception · ${escape(language.exception)}</p>`:""}
-    ${language.reviewed?"":`<p class="muted">${escape(report.script.method)} Telugu-script words ${report.script.telugu}, Devanagari-script words ${report.script.hindi}, Latin-script words ${report.script.latinOrRomanised}.</p>`}
+    ${estimatedLanguage?`<h4>Transcript language estimate</h4><p>${escape(estimatedLanguage.status)} · ${escape(estimatedLanguage.method)}. Percentages use ${estimatedLanguage.total} transcript words.</p>
+      <p>${distribution(estimatedLanguage.composition)}.</p><p class="muted">${estimatedLanguage.coverage}% of words classified · Classification confidence indicator: ${escape(estimatedLanguage.confidence)}.</p>
+      ${estimatedLanguage.englishBounds?`<p>Possible English word share ${estimatedLanguage.englishBounds[0]}–${estimatedLanguage.englishBounds[1]}% with ambiguous words included.</p>`:""}
+      <details><summary>Original script counts</summary><p>Latin ${report.script.latinOrRomanised} · Telugu ${report.script.telugu} · Devanagari ${report.script.hindi}. These script counts can differ from the language estimate.</p></details>
+      ${report.estimatedOverall!=null?`<p><strong>Estimated combined rating · ${score(report.estimatedOverall)}</strong></p>`:""}`:""}
     <h3>Scheduled objectives</h3><p>${rating?`${rating.coverage.points} points / ${rating.coverage.applicable} applicable objectives · ${percent(rating.coverage.percentage)} · ${rating.coverage.uncertain} uncertain`:"Select the relevant objectives for each session."}</p>
     ${list(report.refs,item=>{
       const result=review?.coverage.find(row=>row.id===item.id);
@@ -69,7 +73,7 @@ export async function ncertView(root,{account,signal,capabilities,icon,recorderM
     <p>${book.imported.chapters} chapters · ${book.imported.objectives} cited objectives</p>
     <label class="field">Library chapter<select data-ncert-library>${chapterOptions()}</select></label>
     <details><summary>Chapter sections and objectives</summary><div data-ncert-chapter></div></details></section>
-    ${!officer&&!locked?`<section class="card"><h2>Evaluate a classroom lesson</h2><p class="muted">Save one session at a time. Choose only the objectives you intend to teach. Evaluation sends the reviewed transcript and selected curriculum metadata to Gemini.</p>
+    ${!officer&&!locked?`<section class="card"><h2>Evaluate a classroom lesson</h2><p class="muted">Choose the objectives for one session. Evaluation sends the reviewed transcript and selected curriculum metadata to Gemini. If a reviewed audio result is unavailable, CLEARN estimates language use from the transcript.</p>
       <form data-ncert-form="plan" class="form-grid"><label class="field">Lesson title<input name="title" maxlength="110" required></label>
       <label class="field">Scheduled date<input type="date" name="date" value="${date}" required></label>
       <label class="field">Chapter<select name="chapter">${chapterOptions()}</select></label><label class="field">Topic or section<select name="topic"></select></label>
@@ -121,7 +125,7 @@ export async function ncertView(root,{account,signal,capabilities,icon,recorderM
     history.innerHTML=`<h2>${officer?"Chapter coverage and lesson trends":"My planned and evaluated lessons"}</h2>
       ${board.demo?'<p class="record-note">Fictional judge preview. Evidence judgments and language intervals are controlled inputs; ratings are calculated.</p>':""}
       ${officer?list(board.chapterCoverage.filter(item=>item.scheduled),item=>`<strong>${escape(byChapter(item.chapter).title)}</strong> · ${item.evidenced}/${item.scheduled} fully evidenced scheduled objectives · ${item.lessons} lessons`,"No scheduled chapter coverage."):""}
-      ${list(board.reports,item=>`<strong>${escape(item.title)}</strong><p>${escape(item.date)}${item.date>date?" · Future session":""} · ${escape(item.name)} · Academic ${score(item.rating?.academic)} · Combined ${score(item.rating?.overall)}</p>${open(item.id)}`)}`;
+      ${list(board.reports,item=>`<strong>${escape(item.title)}</strong><p>${escape(item.date)}${item.date>date?" · Future session":""} · ${escape(item.name)} · Academic ${score(item.rating?.academic)} · Combined ${score(item.rating?.overall)}${item.estimatedOverall!=null?` · Estimated combined ${score(item.estimatedOverall)}`:""}</p>${open(item.id)}`)}`;
     if(!officer)return;
     const picker=$("[data-ncert-teachers]",root), preselected=picker.value;
     picker.innerHTML=`<option value="">All authorised teachers</option>${board.teachers.map(item=>`<option value="${escape(item.id)}">${escape(item.name)}</option>`).join("")}`;

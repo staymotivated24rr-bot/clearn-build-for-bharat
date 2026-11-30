@@ -118,7 +118,7 @@ export function validateLessonObservations(input: unknown, transcript:string,obj
   return {coverage,factors,findings};
 }
 
-export function calculateLesson(observations:Observations,weights:Weights,language:ReturnType<typeof evaluateLanguage>) {
+export function calculateLesson(observations:Observations,weights:Weights,language:{score:number|null}) {
   const applicable=observations.coverage.filter(item=>item.status!=="Insufficient evidence");
   const uncertain=observations.coverage.length-applicable.length;
   const points=applicable.reduce((sum,item)=>sum+(item.status==="Fully evidenced"?1:item.status==="Partially evidenced"?0.5:0),0);

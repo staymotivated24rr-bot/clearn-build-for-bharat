@@ -1,5 +1,16 @@
 # CLEARN verification
 
+## Classroom language estimate correction · 30 November 2026, IST
+
+The local correction preserves `7b20d79` as its parent and recovery checkpoint. It stores language labels separately from lesson revisions and academic observations. The database snapshot passed SQLite integrity checking. The existing circuit lesson, its transcript revisions and its academic observations matched the snapshot after the live run.
+
+| Check | Result | Observed evidence |
+| --- | --- | --- |
+| Type and regression checks | **PASS** | `npm run check` and `npm test`. **17 passed, 0 failed, 0 skipped**, including all 16 earlier tests. Controlled classifications cover English, Telugu and Hindi alone, 70/20/10 and 60/20/20 mixes, below target, Romanised words, ambiguous or missing labels, and exceptions. The HTTP workflow covers missing timestamps, reviewed corrections, distinct verification and policy alerts, deduplication and persistence across restart. |
+| Existing circuit lesson | **PASS · live Gemini text** | The original transcript had 222 words. The model labelled 173 English, 30 Telugu, 19 Hindi and zero unknown. CLEARN calculated **77.93% English, 13.51% Telugu and 8.56% Hindi**. English met the proposed 60% target on the word estimate, and the estimated combined rating was **8.90/10**. Academic quality stayed **8.71/10**, scheduled coverage stayed **100%**, and no alerts appeared for the lesson. Reviewed policy and combined ratings were withheld because the lesson has no audio. |
+| Browser and clean Docker | **PASS** | Chrome displayed the live result in the desktop teacher and mobile officer reports. A clean Compose build without API keys, an environment file or an existing database opened all four demo dashboards. A separate read-only container with fictional provider settings served the sample reports, refused evaluation writes and logged zero provider requests. |
+| Automatic audio duration | **FAIL · insufficient evidence for release** | A live synthetic three-language circuit clip used known language boundaries and one-second pauses. Cartesia batch returned 39 word timestamps, with no per-word language or speaker labels. With English selected, it returned no Telugu or Devanagari script. The configured Gemini model correctly identified all three isolated language blocks within 0.24 seconds of their known clip boundaries on this sample. Separation of teacher and student speech and robust code-switch timing are unverified. CLEARN therefore retains reviewed intervals for duration and uses the original transcript for automatic estimates. [Cartesia batch STT](https://docs.cartesia.ai/examples/stt-transcribe) · [Gemini audio understanding](https://ai.google.dev/gemini-api/docs/audio) |
+
 ## Final local release verification · 30 November 2026, IST
 
 The candidate follows `d73fb9e` on `clearn-ncert-evaluation`. The verification used fictional lessons and a disposable copy of the local SQLite database. Public `main` was read anonymously at `281a947b3d3dd0199bae8bdd934a2e7808378193`. See the [exact publication manifest](PUBLICATION_MANIFEST.md) and [judge walkthrough](README.md#final-judge-walkthrough).

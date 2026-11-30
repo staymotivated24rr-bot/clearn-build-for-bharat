@@ -19,6 +19,7 @@ import { defaultWeights, factors, suggestMarks, validateSpans, weightedScore, ty
 import { curriculum, objectivesFor } from "./ncert-curriculum.ts";
 import { ncertClass, ncertStore } from "./ncert.ts";
 import { seedNcertDemo } from "./ncert-demo.ts";
+import { canEstimateLanguage, classifyTranscript } from "./ncert-language.ts";
 import { suggestLessonObservations, validWeights } from "./ncert-rubric.ts";
 
 class InputError extends Error {
@@ -344,6 +345,7 @@ export function createApp(filename: string, { demo = false, readOnly = false, se
           for(const item of chosen) {
             if(/english|language target/.test(query)) {
               if(item.language.status==="Below target") rows.push({lesson:item.id,text:`${item.title} · ${item.name} · ${item.language.composition.en}% classified English · reviewed below target`});
+              else if(item.estimatedLanguage?.status==="Estimated below target") rows.push({lesson:item.id,text:`${item.title} · ${item.name} · ${item.estimatedLanguage.composition.en}% English by transcript word estimate · verification requested`});
             }else if(/misconception|scientific error|inaccurac/.test(query)) {
               for(const finding of item.review?.findings??[]) rows.push({lesson:item.id,text:`${item.title} · “${finding.quote}” · ${finding.correction}`});
             }else if(/not evidenced|coverage|curriculum/.test(query)) {
@@ -430,22 +432,42 @@ export function createApp(filename: string, { demo = false, readOnly = false, se
           const audioStatus=ncert.transcriptReview(lesson);
           if(audioStatus==="uncertain") return json(response,200,ncert.detail(lesson));
           if(audioStatus==="pending") throw new InputError(409,"Check the transcript against the original audio before generating a rating. Flag material uncertainty to request human review.");
-          if(ncert.observations(lesson)) return json(response,200,ncert.detail(lesson));
+          const assessed=!!ncert.observations(lesson);
+          const estimate=gemini&&canEstimateLanguage(lesson.transcript)&&ncert.needsLanguageEstimate(lesson);
+          if(assessed&&!estimate) return json(response,200,ncert.detail(lesson));
           if(!lesson.transcript) throw new InputError(400,"Save your reviewed original transcript before evaluating.");
           const enough=(lesson.transcript.match(/\p{L}/gu)?.length??0)>=90;
-          if(!enough) {
+          if(!enough&&!assessed) {
             ncert.storeObservations(user,lesson,{},"Insufficient transcript");
-            return json(response,200,ncert.detail(lesson));
+            if(!estimate) return json(response,200,ncert.detail(lesson));
           }
           need(gemini,"NCERT transcript evaluation");
           const key=`${id}:${lesson.revision}`;
           let job=ncertJobs.get(key);
           if(!job) {
-            providerBudget(user);
-            job=suggestLessonObservations(lesson.transcript,objectivesFor(lesson.chapter,lesson.objectives),lesson.excerpt).then(result=>{
+            const ensureRevision=()=>{
               if(ncert.get(user,id)?.revision!==lesson.revision) throw new InputError(409,"The transcript changed during evaluation. Try again.");
-              ncert.storeObservations(user,lesson,result,"Gemini observations");
-            }).finally(()=>{ncertJobs.delete(key);});ncertJobs.set(key,job);
+            };
+            job=(async()=>{
+              if(!assessed&&enough) {
+                providerBudget(user);
+                const result=await suggestLessonObservations(lesson.transcript,objectivesFor(lesson.chapter,lesson.objectives),lesson.excerpt);
+                ensureRevision();
+                ncert.storeObservations(user,lesson,result,"Gemini observations");
+              }
+              if(estimate) {
+                let labels;
+                try {
+                  providerBudget(user);
+                  labels=await classifyTranscript(lesson.transcript);
+                } catch(error) {
+                  if(!(error instanceof SmokeError)&&!(error instanceof InputError&&error.status===429)) throw error;
+                  // Academic feedback remains available when the language provider is unavailable.
+                }
+                ensureRevision();
+                if(labels) ncert.storeLanguageEstimate(lesson,labels);
+              }
+            })().finally(()=>{ncertJobs.delete(key);});ncertJobs.set(key,job);
           }
           await job;return json(response,200,ncert.detail(lesson));
         }
