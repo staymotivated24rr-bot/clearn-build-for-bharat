@@ -1,13 +1,13 @@
 # CLEARN publication manifest
 
-This inventory contains every tracked path in the local submission candidate. Git records the exact file versions. The clean-release archive was created from the candidate Git tree.
+This inventory contains all 61 tracked files in the final submission. Git records the exact file versions. The application contains 5,256 nonblank, non-comment runtime TypeScript and JavaScript lines across 30 files. The count excludes tests, development scripts, documentation, styles, media and dependencies.
 
 ## Intended GitHub target
 
 - Repository `staymotivated24rr-bot/clearn-build-for-bharat`
 - Default branch `main`
-- Verified public base `281a947b3d3dd0199bae8bdd934a2e7808378193`
-- Publication requires explicit approval.
+- Previous public checkpoint `281a947b3d3dd0199bae8bdd934a2e7808378193`
+- Final release incorporates verified checkpoint `7b20d79404ab08f0477a6af64e11ffe3cd57dbf4` and transcript estimation `03d9c15644763fb49fb328c6735dee0aeb24c7b5`.
 
 ## Tracked paths
 
@@ -57,6 +57,7 @@ This inventory contains every tracked path in the local submission candidate. Gi
 - `src/narrated.ts`
 - `src/ncert-curriculum.ts`
 - `src/ncert-demo.ts`
+- `src/ncert-language.ts`
 - `src/ncert-rubric.ts`
 - `src/ncert.ts`
 - `src/providers.ts`
@@ -74,5 +75,5 @@ This inventory contains every tracked path in the local submission candidate. Gi
 
 ## Packaging exclusions
 
-Local environment files, provider credentials, SQLite databases, session records, private recordings, screenshots, dependency folders, extracted textbook material and original design references remain outside this tree. The listed classroom WAV and bundled lesson media are fictional fixtures.
+Local environment files, provider credentials, SQLite databases, session records, private recordings, local classroom test records, screenshots, dependency folders, extracted textbook material and original design references remain outside this tree. The listed classroom WAV and bundled lesson media are fictional fixtures. The homepage PNG is the generated classroom illustration.
 .env.example contains placeholders. The Docker context allow-lists only runtime inputs.

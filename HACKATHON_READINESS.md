@@ -1,6 +1,18 @@
 # CLEARN submission readiness
 
-## Final candidate · 30 November 2026, IST
+## Final submission release · 30 November 2026, IST
+
+- [x] Final classroom banner verified on desktop and mobile. All four demo roles work.
+- [x] TypeScript, browser syntax and 17 automated tests passed. Verified all 12 NCERT chapters and 95 objectives.
+- [x] Verified automatic English, Telugu and Hindi word estimates on fictional local lessons. Checked the officer workflow for four expected reviews, including a below-target transcript verification request. The local test records stay private.
+- [x] Clean key-free Docker started from the staged app, and the independent read-only preview logged zero provider requests. The secret audit returned zero findings in the checked release materials.
+- [x] The intended Git tree contains 61 files and 5,256 nonblank, non-comment runtime source lines. [Exact publication manifest](PUBLICATION_MANIFEST.md)
+- [x] The user authorised publication to public `main` after the release checks. The previous public checkpoint is an ancestor of this release.
+- [ ] Submit the GitHub link through the hackathon portal when authorised.
+
+The school’s configurable 60% English target is a prototype policy. Transcript estimates describe proportions of words. Reviewed policy results require sufficient audio evidence, and automatic mixed-language speaking duration remains unverified. Ratings remain provisional and require human review. Live language and fairness findings are limited prototype checks. CLEARN has no official NCERT endorsement. [Verification](VERIFICATION.md#final-submission-release--30-november-2026-ist) · [Judge walkthrough](README.md#final-judge-walkthrough)
+
+## Previous verified checkpoint · 30 November 2026, IST
 
 The final local candidate follows `d73fb9e` on `clearn-ncert-evaluation`. It preserves `be150fc`, `5f0651c`, `281a947`, `822bcc0` and `5b2ff4a` as recovery points. Public `main` remains at `281a947` and is an ancestor of this candidate. [Exact publication manifest](PUBLICATION_MANIFEST.md)
 

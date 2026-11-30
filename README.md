@@ -144,7 +144,7 @@ In the write-enabled app, use fictional classroom materials and follow this revi
 
 ## NCERT Class 7 Science lesson evaluation
 
-Open **Teacher → NCERT Evaluation** beside Lesson Studio, or **Education Officer → Teaching Intelligence → Open NCERT lesson evaluations**. The library imports 95 independently written objectives and printed page references across all 12 chapters. See the [curriculum import report](CURRICULUM_IMPORT.md).
+Open **Teacher → NCERT Evaluation** beside Lesson Studio, or **Education Officer → NCERT Evaluation**. The library imports 95 independently written objectives and printed page references across all 12 chapters. CLEARN has no official NCERT endorsement. See the [curriculum import report](CURRICULUM_IMPORT.md).
 
 1. Choose Chapter 3 and select the objectives for one scheduled class. Give the lesson a date and mark short clips as excerpts. Save a new plan for each later session. The report shows earlier evidence and other scheduled objectives separately.
 2. Paste a reviewed English, Telugu, Hindi or mixed-language original transcript, or choose a UTF-8 `.txt` file. To use audio, first save the plan, then record or upload a consented WAV, WebM, Ogg or MP4 under 8 MB. Save the original. Select the spoken language and request transcription from Cartesia. Review the draft and its word timestamps before saving. For mixed speech, listen and enter the corrected original wording manually. Automated code-switch recognition is unverified.
@@ -165,9 +165,10 @@ For a quick manual check, open the read-only preview and inspect the fictional e
 1. In the key-free main app, sign in as **Teacher** and publish the fictional fractions transcript. Mark a fictional absence in **Attendance**. As **Student**, open it under **Missed Classes**, use transcript search to see the quoted explanation, and play the bundled sample in **Video Library**.
 2. With configured providers, record a question in **Ask a Doubt**, listen to the grounded response, then try **Test My Understanding**. Review and correct transcriptions before submission. The language model suggestions are formative and require review.
 3. In **Parent** and **Teacher → Parent Inbox**, exchange an original message. Choose a saved receiving language and request the translated text or separately labelled AI audio with providers configured. Mixed-language recordings support a typed original transcript.
-4. In the key-free read-only preview, open **Education Officer → NCERT Evaluation**. Compare the fictional excellent English, strong bilingual and poor English-only reports. Open the exact transcript and printed-page references from a notification. The dashboard calculates scores from controlled judgments and synthetic interval inputs.
+4. Start the [key-free read-only preview](#restricted-read-only-preview). Open **Education Officer → NCERT Evaluation** and compare the fictional excellent English, strong bilingual and poor English-only reports. Open the exact transcript and printed-page references from a notification. The fixture scores use controlled judgments and synthetic reviewed intervals.
+5. With Gemini configured, use **Teacher → NCERT Evaluation → Generate lesson evaluation** on a fictional Class 7 Science transcript. In the officer report, inspect the **Transcript language estimate**. A below-target word estimate requests human verification. Reviewed policy results remain withheld without sufficient reviewed audio evidence.
 
-Automatic code-switch recognition and native-speaker pronunciation were outside release verification. Live selected-language speech spot checks showed errors in scientific terms. Judge examples are fictional. [Release verification](VERIFICATION.md) · [Publication inventory](PUBLICATION_MANIFEST.md)
+Automatic mixed-language speaking-duration measurement remains unverified. Live speech spot checks missed scientific terminology, and one English-to-Telugu translation probe was rejected. Native-speaker speech and translation accuracy are incompletely verified. The multilingual fairness comparison used a small set of fictional lessons. [Release verification](VERIFICATION.md) · [Publication inventory](PUBLICATION_MANIFEST.md)
 
 ## How it works
 
@@ -228,7 +229,7 @@ The four demo shortcuts work from the sign-in page. The dashboards reuse the sam
 - Parent–teacher messaging supports English, Telugu and Hindi. Mixed-language recordings use a manually reviewed transcript. Classroom voice workflows use English. Physical microphone quality, pronunciation and accent handling require manual testing.
 - Keyword retrieval and coverage checks can miss paraphrases. Valid references do not establish that every generated sentence is correct. Teachers should review generated lessons and consequential learning decisions.
 - Browser recording has time limits. The server validates container markers and file sizes and measures the WAV duration. The server does not independently measure every WebM, Ogg and MP4 recording’s duration.
-- The video library supports local MP4 samples and teacher-approved direct HTTPS videos. Website embeds and formal curriculum mapping are outside this build. An external video may be blocked by its host.
+- The video library supports local MP4 samples and teacher-approved direct HTTPS videos. An external video may be blocked by its host.
 - Playback completion, questions and assessment attempts are activity signals. Assessment indicators are provisional. An answer with insufficient evidence does not count as a misconception.
 - The live local demo uses process-local sign-in, session and provider request limits. The read-only preview has a zero-call provider budget. Both configurations are designed for loopback use.
 - The release demonstrates fictional learning activities. It has no measured educational outcomes. The generated lesson player shows scene transcripts. Word-timed captions are unavailable.

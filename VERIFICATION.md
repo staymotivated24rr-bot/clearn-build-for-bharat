@@ -1,5 +1,20 @@
 # CLEARN verification
 
+## Final submission release · 30 November 2026, IST
+
+This release integrates the supplied classroom banner with the verified application and automatic transcript language estimation. The publication target is public `main`, a fast-forward from premium UI checkpoint `281a947`. All earlier release checkpoints remain in the commit ancestry. [Publication inventory](PUBLICATION_MANIFEST.md)
+
+| Gate | Result | Evidence |
+| --- | --- | --- |
+| TypeScript, browser syntax and regressions | **PASS** | `npm run check` and `npm test` completed successfully. **17 tests passed, 0 failed and 0 skipped**. |
+| Homepage and access | **PASS** | Chrome decoded and displayed the exact supplied 1672 × 941 PNG at 1440 px and 390 px without page overflow. All four fictional accounts opened their dashboards. The officer could access all 12 NCERT chapters and 95 independently written objectives. |
+| Transcript language and officer notifications | **PASS** | The controlled tests checked threshold boundaries, unknown words, short evidence and officer verification requests. The final browser check also inspected three existing fictional local evaluations, confirmed the two word-based estimates and found the four expected officer notifications. The local records and transcripts are excluded from the release. |
+| Clean Docker startup and preview | **PASS** | The staged archive built and ran with a new volume and no API keys, environment file or local database. The four demo accounts worked. Bundled media loaded, missing provider actions failed gracefully, and a fictional lesson, attendance and question history persisted after restart. The separate restricted preview refused write and provider routes and logged zero provider requests. |
+| Secret and asset audit | **PASS · scoped** | Checked the Git index and local Git objects, PNG metadata, excluded paths, Docker build and runtime files, Docker image history, logs and sampled frontend responses. The audit reported zero findings for credentials, local session data and private or restricted release materials. |
+| File inventory and source count | **PASS** | The manifest matches all **61 tracked files**. The runtime count is **5,256 nonblank, non-comment lines** across 30 TypeScript and JavaScript files (5,445 physical lines). |
+
+For the judge flow, run `docker compose up` from the published files and open the four role shortcuts. Start the separate restricted preview to inspect fictional NCERT reports without provider calls. [Judge walkthrough](README.md#final-judge-walkthrough)
+
 ## Classroom language estimate correction · 30 November 2026, IST
 
 The local correction preserves `7b20d79` as its parent and recovery checkpoint. It stores language labels separately from lesson revisions and academic observations. The database snapshot passed SQLite integrity checking. The existing circuit lesson, its transcript revisions and its academic observations matched the snapshot after the live run.
